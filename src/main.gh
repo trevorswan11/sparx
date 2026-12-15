@@ -1,0 +1,20 @@
+import std;
+@[link("raylib")] import c "raylib.h" as rl;
+
+pub const main = fn(): std.Result(void, std.AnyError) {
+    rl.InitWindow(800, 450, "hello raylib");
+    defer rl.CloseWindow();
+    rl.SetTargetFPS(60);
+    while (!rl.WindowShouldClose()) {
+        rl.BeginDrawing();
+        rl.ClearBackground(.{ .r = 245, .g = 245, .b = 245, .a = 255 });
+        rl.DrawText("it works", 190, 200, 20, .{
+            .r = 80,
+            .g = 80,
+            .b = 80,
+            .a = 255,
+        });
+        rl.EndDrawing();
+    }
+    return .ok;
+};

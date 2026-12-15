@@ -1,0 +1,15 @@
+import build;
+
+pub const package: build.Package = .{
+    .name = "sparx",
+    .version = "0.1.0",
+    .ghoti = ">=0.4.0",
+    .artifacts = &.{
+        .{
+            .name = "sparx",
+            .kind = .exe,
+            .root = "src/main.gh",
+        },
+    },
+    .script = .some(.{ .root = "scripts/env.gh", .env = &.{ "RAYLIB_DIR" } }),
+};
