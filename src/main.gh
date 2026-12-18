@@ -1,9 +1,172 @@
+//! https://en.wikipedia.org/wiki/Qix
 import std;
 @[link("raylib")] import c "raylib.h" as rl;
 
+const Vector2 = rl.Vector2;
+const Color = rl.Color;
+
+pub const make_color = fn(r: u8, g: u8, b: u8, a: u8): Color {
+    return .{ .r = r, .g = g, .b = b, .a = a };
+};
+
+const black = make_color(0, 0, 0, 255);
+const white = make_color(255, 255, 255, 255);
+
+const scale = 5;
+const grid_width = scale * 160;
+const grid_height = scale * 120;
+const grid_area = grid_width * grid_height;
+
+pub const GridExt = interface {
+    pub const into_grid_coord = fn(self): struct {usize, usize} {
+      return .{ self % grid_width, @divFloor(self, grid_width) };
+    };
+};
+
+impl GridExt for usize {}
+
+const score_bar_height = scale * 60;
+const window_width = scale * grid_width;
+const window_height = scale * (grid_height + score_bar_height);
+
+const Cell = enum {
+    unclaimed,
+    border,
+    claimed_fast,
+    claimed_slow,
+    active_stix,
+};
+
+const DrawMode = enum {
+    fast,
+    slow,
+
+    pub const speed_multiplier = fn(self): i32 {
+        return match (self) {
+            .fast => 2,
+            .slow => 1,
+        };
+    };
+
+    /// The point multiplier for the mode
+    pub const point_multiplier = fn(self): i32 {
+        return match (self) {
+            .fast => 1,
+            .slow => 2,
+        };
+    };
+};
+
+const Point = struct {
+    x: i32,
+    y: i32,
+};
+
+const Direction = enum {
+    down,
+    up,
+    left,
+    right,
+
+    /// The pointwise direciton the player moves in
+    pub const into_point = fn(self): Point {
+        return match (self) {
+            .down => .{ .x = 0, .y = -1 },
+            .up => .{ .x = 0, .y = 1 },
+            .left => .{ .x = -1, .y = 0 },
+            .right => .{ .x = 1, .y = 0 },
+        };
+    };
+};
+
+const Player = struct {
+    position: Point,
+    direction: std.Option(Direction),
+    is_drawing: bool,
+    draw_mode: DrawMode,
+    speed_accum: f32,
+    stix_path: std.ArrayList(Point),
+    idle_timer: f32,
+    fuse_active: bool,
+    fuse_index: usize, /// Index into `stix_path`
+    fuse_accum: f32,
+};
+
+const QixSegment = struct {
+    a: Vector2,
+    b: Vector2,
+};
+
+const QixEntity = struct {
+    active: bool,
+    history: [8]mut QixSegment, /// Ring buf of trailing segments
+    head_idx: usize,
+    endpoint_a: Vector2, /// Grid coordinates
+    endpoint_b: Vector2, /// Grid coordinates
+    velocity_a: Vector2, /// Grid coordinates
+    velocity_b: Vector2, /// Grid coordinates
+    jitter_timer: f32,
+};
+
+const Sparx = struct {
+    active: bool,
+    position: Point,
+    direction: Direction, /// Current direciton
+    prefer_left: bool, /// Always turn left at the crossroads
+    is_super: bool, /// Whether or not it can chase onto ActiveStix
+    move_accum: f32,
+};
+
+const GameState = struct {
+    grid: [grid_area]mut Cell,
+    pixels: [grid_area]mut Color,
+    board_dirty: bool, /// `pixels` needs to be uploaded to Texture2D
+    player: Player,
+    qix: [2]mut QixEntity, /// 2 on level 3+, only 1 beforehand
+    sparx: [4]mut Sparx,
+    score: u32,
+    lives: u8,
+    level: u32,
+    claimed_cells: u32,
+    total_interior_cells: u32,
+    target_percentage: f32 = 0.75,
+    split_multiplier: u32,
+
+    pub const new = fn(): GameState {
+        // Zero the grid and set the border cells
+        let grid: [grid_area]mut Cell = @splat(.unclaimed);
+        let pixels: [grid_area]mut Color = @splat(white);
+        for (grid, pixels, 0..) |&mut cell, &mut pixel, i| {
+            let .{ |col|, |row| } = i.into_grid_coord();
+            let edge = (col == 0 or col == grid_width - 1) or (row == 0 or row == grid_height - 1);
+            if (edge) {
+                cell = .border;
+                pixel = black;
+            }
+        }
+        
+        return .{
+            .grid = grid,
+            .pixels = pixels,
+            .board_dirty = true,
+            .player = undefined,
+            .qix = undefined,
+            .sparx = undefined,
+            .score = undefined,
+            .lives = undefined,
+            .level = undefined,
+            .claimed_cells = undefined,
+            .total_interior_cells = undefined,
+            .target_percentage = undefined,
+            .split_multiplier = undefined,
+        };
+    };
+};
+
 pub const main = fn(): std.Result(void, std.AnyError) {
-    rl.InitWindow(800, 450, "hello raylib");
+    rl.InitWindow(window_width, window_height, "Sparx");
     defer rl.CloseWindow();
+    _ = GameState.new();
     rl.SetTargetFPS(60);
     while (!rl.WindowShouldClose()) {
         rl.BeginDrawing();
