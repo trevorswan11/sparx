@@ -1,0 +1,49 @@
+//! Reexported and/or modified raylib bindings for idiomatic ghoti
+@[link("raylib")] import c "raylib.h" as rl;
+
+pub const Vector2 = rl.Vector2;
+pub const Color = rl.Color;
+
+pub const InitWindow = rl.InitWindow;
+pub const CloseWindow = rl.CloseWindow;
+pub const SetTargetFPS = rl.SetTargetFPS;
+pub const WindowShouldClose = rl.WindowShouldClose;
+pub const BeginDrawing = rl.BeginDrawing;
+pub const EndDrawing = rl.EndDrawing;
+pub const ClearBackground = rl.ClearBackground;
+pub const DrawText = rl.DrawText;
+pub const DrawCircleV = rl.DrawCircleV;
+
+pub const IsKeyDown = fn(key: rl.KeyboardKey): bool {
+    return rl.IsKeyDown(@intCast(@backingInt(key)));
+};
+
+const make_color = fn(r: u8, g: u8, b: u8, a: u8): Color {
+    return .{ .r = r, .g = g, .b = b, .a = a };
+};
+
+pub const LIGHTGRAY = make_color(200, 200, 200, 255); /// Light Gray
+pub const GRAY = make_color(130, 130, 130, 255); /// Gray
+pub const DARKGRAY = make_color(80, 80, 80, 255); /// Dark Gray
+pub const YELLOW = make_color(253, 249, 0, 255); /// Yellow
+pub const GOLD = make_color(255, 203, 0, 255); /// Gold
+pub const ORANGE = make_color(255, 161, 0, 255); /// Orange
+pub const PINK = make_color(255, 109, 194, 255); /// Pink
+pub const RED = make_color(230, 41, 55, 255); /// Red
+pub const MAROON = make_color(190, 33, 55, 255); /// Maroon
+pub const GREEN = make_color(0, 228, 48, 255); /// Green
+pub const LIME = make_color(0, 158, 47, 255); /// Lime
+pub const DARKGREEN = make_color(0, 117, 44, 255); /// Dark Green
+pub const SKYBLUE = make_color(102, 191, 255, 255); /// Sky Blue
+pub const BLUE = make_color(0, 121, 241, 255); /// Blue
+pub const DARKBLUE = make_color(0, 82, 172, 255); /// Dark Blue
+pub const PURPLE = make_color(200, 122, 255, 255); /// Purple
+pub const VIOLET = make_color(135, 60, 190, 255); /// Violet
+pub const DARKPURPLE = make_color(112, 31, 126, 255); /// Dark Purple
+pub const BEIGE = make_color(211, 176, 131, 255); /// Beige
+pub const BROWN = make_color(127, 106, 79, 255); /// Brown
+pub const DARKBROWN = make_color(76, 63, 47, 255); /// Dark Brown
+pub const WHITE = make_color(255, 255, 255, 255); /// White
+pub const BLACK = make_color(0, 0, 0, 255); /// Black
+pub const BLANK = make_color(0, 0, 0, 0); /// Blank (Transparent)
+pub const MAGENTA = make_color(255, 0, 255, 255); /// Magenta

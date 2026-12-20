@@ -1,33 +1,23 @@
 //! https://en.wikipedia.org/wiki/Qix
 import std;
-@[link("raylib")] import c "raylib.h" as rl;
+import "raylib.gh" as rl;
 
-const Vector2 = rl.Vector2;
-const Color = rl.Color;
-
-pub const make_color = fn(r: u8, g: u8, b: u8, a: u8): Color {
-    return .{ .r = r, .g = g, .b = b, .a = a };
-};
-
-const black = make_color(0, 0, 0, 255);
-const white = make_color(255, 255, 255, 255);
-
-const scale = 5;
-const grid_width = scale * 160;
-const grid_height = scale * 120;
-const grid_area = grid_width * grid_height;
+const SCALE = 5;
+const GRID_WIDTH = 160;
+const GRID_HEIGHT = 120;
+const GRID_AREA = GRID_WIDTH * GRID_HEIGHT;
 
 pub const GridExt = interface {
-    pub const into_grid_coord = fn(self): struct {usize, usize} {
-      return .{ self % grid_width, @divFloor(self, grid_width) };
+    pub const into_grid_coord = fn(self): struct { usize, usize } {
+        return .{ self % GRID_WIDTH, @divFloor(self, GRID_WIDTH) };
     };
 };
 
 impl GridExt for usize {}
 
-const score_bar_height = scale * 60;
-const window_width = scale * grid_width;
-const window_height = scale * (grid_height + score_bar_height);
+const SCORE_BAR_HEIGHT = SCALE * 60;
+const WINDOW_WIDTH = SCALE * GRID_WIDTH;
+const WINDOW_HEIGHT = SCALE * (GRID_HEIGHT + SCORE_BAR_HEIGHT);
 
 const Cell = enum {
     unclaimed,
@@ -93,18 +83,18 @@ const Player = struct {
 };
 
 const QixSegment = struct {
-    a: Vector2,
-    b: Vector2,
+    a: rl.Vector2,
+    b: rl.Vector2,
 };
 
 const QixEntity = struct {
     active: bool,
-    history: [8]mut QixSegment, /// Ring buf of trailing segments
+    history: [8]QixSegment, /// Ring buf of trailing segments
     head_idx: usize,
-    endpoint_a: Vector2, /// Grid coordinates
-    endpoint_b: Vector2, /// Grid coordinates
-    velocity_a: Vector2, /// Grid coordinates
-    velocity_b: Vector2, /// Grid coordinates
+    endpoint_a: rl.Vector2, /// Grid coordinates
+    endpoint_b: rl.Vector2, /// Grid coordinates
+    velocity_a: rl.Vector2, /// Grid coordinates
+    velocity_b: rl.Vector2, /// Grid coordinates
     jitter_timer: f32,
 };
 
@@ -118,12 +108,12 @@ const Sparx = struct {
 };
 
 const GameState = struct {
-    grid: [grid_area]mut Cell,
-    pixels: [grid_area]mut Color,
+    grid: [GRID_AREA]Cell,
+    pixels: [GRID_AREA]rl.Color,
     board_dirty: bool, /// `pixels` needs to be uploaded to Texture2D
     player: Player,
-    qix: [2]mut QixEntity, /// 2 on level 3+, only 1 beforehand
-    sparx: [4]mut Sparx,
+    qix: [2]QixEntity, /// 2 on level 3+, only 1 beforehand
+    sparx: [4]Sparx,
     score: u32,
     lives: u8,
     level: u32,
@@ -134,17 +124,17 @@ const GameState = struct {
 
     pub const new = fn(): GameState {
         // Zero the grid and set the border cells
-        let grid: [grid_area]mut Cell = @splat(.unclaimed);
-        let pixels: [grid_area]mut Color = @splat(white);
+        let mut grid: [GRID_AREA]Cell = @splat(.unclaimed);
+        let mut pixels: [GRID_AREA]rl.Color = @splat(rl.WHITE);
         for (grid, pixels, 0..) |&mut cell, &mut pixel, i| {
             let .{ |col|, |row| } = i.into_grid_coord();
-            let edge = (col == 0 or col == grid_width - 1) or (row == 0 or row == grid_height - 1);
+            let edge = (col == 0 or col == GRID_WIDTH - 1) or (row == 0 or row == GRID_HEIGHT - 1);
             if (edge) {
                 cell = .border;
-                pixel = black;
+                pixel = rl.BLACK;
             }
         }
-        
+
         return .{
             .grid = grid,
             .pixels = pixels,
@@ -164,20 +154,36 @@ const GameState = struct {
 };
 
 pub const main = fn(): std.Result(void, std.AnyError) {
-    rl.InitWindow(window_width, window_height, "Sparx");
+    rl.InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Sparx");
     defer rl.CloseWindow();
-    _ = GameState.new();
+
+    let mut ball_position: rl.Vector2 = .{ .x = WINDOW_WIDTH / 2, .y = WINDOW_HEIGHT / 2 };
+
     rl.SetTargetFPS(60);
     while (!rl.WindowShouldClose()) {
-        rl.BeginDrawing();
-        rl.ClearBackground(.{ .r = 245, .g = 245, .b = 245, .a = 255 });
-        rl.DrawText("it works", 190, 200, 20, .{
-            .r = 80,
-            .g = 80,
-            .b = 80,
-            .a = 255,
-        });
-        rl.EndDrawing();
+        // Update
+        {
+            if (rl.IsKeyDown(.KEY_RIGHT)) ball_position.x += 2.0;
+            if (rl.IsKeyDown(.KEY_LEFT)) ball_position.x -= 2.0;
+            if (rl.IsKeyDown(.KEY_UP)) ball_position.y -= 2.0;
+            if (rl.IsKeyDown(.KEY_DOWN)) ball_position.y += 2.0;
+        }
+
+        // Draw
+        {
+            rl.BeginDrawing();
+            defer rl.EndDrawing();
+
+            rl.ClearBackground(rl.WHITE);
+            rl.DrawText(
+                "move the ball with arrow keys",
+                10,
+                10,
+                20,
+                rl.DARKGRAY,
+            );
+            rl.DrawCircleV(ball_position, 250, rl.MAROON);
+        }
     }
     return .ok;
 };
