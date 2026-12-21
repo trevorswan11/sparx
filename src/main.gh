@@ -7,8 +7,8 @@ const GRID_WIDTH = 160;
 const GRID_HEIGHT = 120;
 const GRID_AREA = GRID_WIDTH * GRID_HEIGHT;
 
-pub const GridExt = interface {
-    pub const into_grid_coord = fn(self): struct { usize, usize } {
+const GridExt = interface {
+    const into_grid_coord = fn(self): struct { usize, usize } {
         return .{ self % GRID_WIDTH, @divFloor(self, GRID_WIDTH) };
     };
 };
@@ -31,7 +31,7 @@ const DrawMode = enum {
     fast,
     slow,
 
-    pub const speed_multiplier = fn(self): i32 {
+    const speed_multiplier = fn(self): i32 {
         return match (self) {
             .fast => 2,
             .slow => 1,
@@ -39,7 +39,7 @@ const DrawMode = enum {
     };
 
     /// The point multiplier for the mode
-    pub const point_multiplier = fn(self): i32 {
+    const point_multiplier = fn(self): i32 {
         return match (self) {
             .fast => 1,
             .slow => 2,
@@ -59,7 +59,7 @@ const Direction = enum {
     right,
 
     /// The pointwise direciton the player moves in
-    pub const into_point = fn(self): Point {
+    const into_point = fn(self): Point {
         return match (self) {
             .down => .{ .x = 0, .y = -1 },
             .up => .{ .x = 0, .y = 1 },
@@ -122,7 +122,7 @@ const GameState = struct {
     target_percentage: f32 = 0.75,
     split_multiplier: u32,
 
-    pub const new = fn(): GameState {
+    const new = fn(): GameState {
         // Zero the grid and set the border cells
         let mut grid: [GRID_AREA]Cell = @splat(.unclaimed);
         let mut pixels: [GRID_AREA]rl.Color = @splat(rl.WHITE);
