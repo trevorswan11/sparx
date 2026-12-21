@@ -15,9 +15,11 @@ const GridExt = interface {
 
 impl GridExt for usize {}
 
-const SCORE_BAR_HEIGHT = SCALE * 60;
-const WINDOW_WIDTH = SCALE * GRID_WIDTH;
-const WINDOW_HEIGHT = SCALE * (GRID_HEIGHT + SCORE_BAR_HEIGHT);
+const HUD_HEIGHT_PX = 60;
+const BOARD_WIDTH_PX = SCALE * GRID_WIDTH;
+const BOARD_HEIGHT_PX = SCALE * GRID_HEIGHT;
+const WINDOW_WIDTH = BOARD_WIDTH_PX;
+const WINDOW_HEIGHT = HUD_HEIGHT_PX + BOARD_HEIGHT_PX;
 
 const Cell = enum {
     unclaimed,
@@ -61,8 +63,8 @@ const Direction = enum {
     /// The pointwise direciton the player moves in
     const into_point = fn(self): Point {
         return match (self) {
-            .down => .{ .x = 0, .y = -1 },
-            .up => .{ .x = 0, .y = 1 },
+            .down => .{ .x = 0, .y = 1 },
+            .up => .{ .x = 0, .y = -1 },
             .left => .{ .x = -1, .y = 0 },
             .right => .{ .x = 1, .y = 0 },
         };
@@ -75,7 +77,8 @@ const Player = struct {
     is_drawing: bool,
     draw_mode: DrawMode,
     speed_accum: f32,
-    stix_path: std.ArrayList(Point),
+    stix_path: [GRID_AREA]Point,
+    stix_len: usize,
     idle_timer: f32,
     fuse_active: bool,
     fuse_index: usize, /// Index into `stix_path`
@@ -122,11 +125,14 @@ const GameState = struct {
     target_percentage: f32 = 0.75,
     split_multiplier: u32,
 
-    const new = fn(): GameState {
+    const new = fn(allocator: std.mem.Allocator): std.Result(^mut GameState, std.mem.AllocError) {
+        let self = allocator.create(GameState)?;
+        errdefer self.deinit(allocator);
+
         // Zero the grid and set the border cells
-        let mut grid: [GRID_AREA]Cell = @splat(.unclaimed);
-        let mut pixels: [GRID_AREA]rl.Color = @splat(rl.WHITE);
-        for (grid, pixels, 0..) |&mut cell, &mut pixel, i| {
+        self.grid = @splat(.unclaimed);
+        self.pixels = @splat(rl.WHITE);
+        for (self.grid, self.pixels, 0..) |&mut cell, &mut pixel, i| {
             let .{ |col|, |row| } = i.into_grid_coord();
             let edge = (col == 0 or col == GRID_WIDTH - 1) or (row == 0 or row == GRID_HEIGHT - 1);
             if (edge) {
@@ -135,55 +141,29 @@ const GameState = struct {
             }
         }
 
-        return .{
-            .grid = grid,
-            .pixels = pixels,
-            .board_dirty = true,
-            .player = undefined,
-            .qix = undefined,
-            .sparx = undefined,
-            .score = undefined,
-            .lives = undefined,
-            .level = undefined,
-            .claimed_cells = undefined,
-            .total_interior_cells = undefined,
-            .target_percentage = undefined,
-            .split_multiplier = undefined,
-        };
+        return self;
+    };
+
+    const deinit = fn(^mut self, allocator: std.mem.Allocator): void {
+        allocator.destroy(self);
     };
 };
 
 pub const main = fn(): std.Result(void, std.AnyError) {
+    let mut gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
+    defer _ = gpa.deinit();
+    let allocator = gpa.allocator();
+
+    let state = GameState.new(allocator)?;
+    defer state.deinit(allocator);
+
     rl.InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Sparx");
     defer rl.CloseWindow();
 
-    let mut ball_position: rl.Vector2 = .{ .x = WINDOW_WIDTH / 2, .y = WINDOW_HEIGHT / 2 };
-
     rl.SetTargetFPS(60);
     while (!rl.WindowShouldClose()) {
-        // Update
-        {
-            if (rl.IsKeyDown(.KEY_RIGHT)) ball_position.x += 2.0;
-            if (rl.IsKeyDown(.KEY_LEFT)) ball_position.x -= 2.0;
-            if (rl.IsKeyDown(.KEY_UP)) ball_position.y -= 2.0;
-            if (rl.IsKeyDown(.KEY_DOWN)) ball_position.y += 2.0;
-        }
-
-        // Draw
-        {
-            rl.BeginDrawing();
-            defer rl.EndDrawing();
-
-            rl.ClearBackground(rl.WHITE);
-            rl.DrawText(
-                "move the ball with arrow keys",
-                10,
-                10,
-                20,
-                rl.DARKGRAY,
-            );
-            rl.DrawCircleV(ball_position, 250, rl.MAROON);
-        }
+        rl.BeginDrawing();
+        defer rl.EndDrawing();
     }
     return .ok;
 };
