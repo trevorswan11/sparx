@@ -1,22 +1,50 @@
 //! Reexported and/or modified raylib bindings for idiomatic ghoti
+import std;
 @[link("raylib")] import c "raylib.h" as rl;
 
+// types
 pub const Vector2 = rl.Vector2;
 pub const Color = rl.Color;
+pub const Rectangle = rl.Rectangle;
+pub const Image = rl.Image;
+pub const Texture2D = rl.Texture2D;
 
+// window and timing
 pub const InitWindow = rl.InitWindow;
 pub const CloseWindow = rl.CloseWindow;
 pub const SetTargetFPS = rl.SetTargetFPS;
 pub const WindowShouldClose = rl.WindowShouldClose;
+pub const GetFrameTime = rl.GetFrameTime;
+pub const GetTime = rl.GetTime;
+
+// drawing
 pub const BeginDrawing = rl.BeginDrawing;
 pub const EndDrawing = rl.EndDrawing;
 pub const ClearBackground = rl.ClearBackground;
 pub const DrawText = rl.DrawText;
 pub const DrawCircleV = rl.DrawCircleV;
+pub const DrawRectangle = rl.DrawRectangle;
+pub const DrawRectangleV = rl.DrawRectangleV;
+pub const DrawLineEx = rl.DrawLineEx;
+pub const DrawPoly = rl.DrawPoly;
+pub const MeasureText = rl.MeasureText;
 
+// input wrapped bc header uses c_int which isn't strongly typed
 pub const IsKeyDown = fn(key: rl.KeyboardKey): bool {
     return rl.IsKeyDown(@intCast(@backingInt(key)));
 };
+
+pub const IsKeyPressed = fn(key: rl.KeyboardKey): bool {
+    return rl.IsKeyPressed(@intCast(@backingInt(key)));
+};
+
+// textures
+pub const GenImageColor = rl.GenImageColor;
+pub const LoadTextureFromImage = rl.LoadTextureFromImage;
+pub const UnloadImage = rl.UnloadImage;
+pub const UpdateTexture = rl.UpdateTexture;
+pub const DrawTextureEx = rl.DrawTextureEx;
+pub const UnloadTexture = rl.UnloadTexture;
 
 const make_color = fn(r: u8, g: u8, b: u8, a: u8): Color {
     return .{ .r = r, .g = g, .b = b, .a = a };
@@ -47,3 +75,14 @@ pub const WHITE = make_color(255, 255, 255, 255); /// White
 pub const BLACK = make_color(0, 0, 0, 255); /// Black
 pub const BLANK = make_color(0, 0, 0, 0); /// Blank (Transparent)
 pub const MAGENTA = make_color(255, 0, 255, 255); /// Magenta
+
+// math
+pub const vec2 = fn(x: f32, y: f32): Vector2 {
+    return .{.x = x, .y = y};
+};
+
+/// Computes the equivalent of raylib's Fade, clamping alpha before scaling it
+pub const fade = fn(color: Color, alpha: f32): Color {
+    color.a = @intFromFloat(255f32 * std.math.clamp(alpha, 0, 1));
+    return color;
+};
