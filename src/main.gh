@@ -5,7 +5,32 @@ import "raylib.gh" as rl;
 const SCALE = 5;
 const GRID_WIDTH = 160;
 const GRID_HEIGHT = 120;
-const GRID_AREA = GRID_WIDTH * GRID_HEIGHT;
+const GRID_TOTAL_AREA = GRID_WIDTH * GRID_HEIGHT;
+const GRID_INTERIOR_AREA = (GRID_WIDTH - 2) * (GRID_HEIGHT - 2);
+
+const HUD_HEIGHT_PX = 60;
+const BOARD_WIDTH_PX = SCALE * GRID_WIDTH;
+const BOARD_HEIGHT_PX = SCALE * GRID_HEIGHT;
+const WINDOW_WIDTH = BOARD_WIDTH_PX;
+const WINDOW_HEIGHT = HUD_HEIGHT_PX + BOARD_HEIGHT_PX;
+
+const DT = 1.0 / 60.0;
+const PLAYER_WALK_SPEED = 40.0;
+const PLAYER_FAST_SPEED = 40.0;
+const PLAYER_SLOW_SPEED = 20.0;
+
+const FUSE_DELAY: std.time.Duration = .millis(350); /// Time idle before fuse lights
+const FUSE_SPEED = 30.0; /// Cells / second
+
+const QIX_TRAIL_LEN = 8;
+const QIX_MIN_LEN = 6.0;
+const QIX_MAX_LEN = 22.0;
+
+const DEATH_PAUSE: std.time.Duration = .millis(1500);
+const LEVEL_CLEAR_PAUSE: std.time.Duration = .millis(2500);
+const SPARX_SPAWN_STAGGER: std.time.Duration = .millis(2000); // Time between sparx entering
+
+const TARGET_PERCENT = 0.75;
 
 const GridExt = interface {
     const into_grid_coord = fn(self): struct { usize, usize } {
@@ -15,18 +40,22 @@ const GridExt = interface {
 
 impl GridExt for usize {}
 
-const HUD_HEIGHT_PX = 60;
-const BOARD_WIDTH_PX = SCALE * GRID_WIDTH;
-const BOARD_HEIGHT_PX = SCALE * GRID_HEIGHT;
-const WINDOW_WIDTH = BOARD_WIDTH_PX;
-const WINDOW_HEIGHT = HUD_HEIGHT_PX + BOARD_HEIGHT_PX;
-
 const Cell = enum {
     unclaimed,
-    border,
+    border, /// Walkable live perimeter
     claimed_fast,
     claimed_slow,
-    active_stix,
+    active_stix, /// The line being drawn currently
+
+    pub const into_color = fn(self): rl.Color {
+        return match (self) {
+            .unclaimed => rl.BLACK,
+            .border => rl.WHITE,
+            .claimed_fast => rl.BLUE,
+            .claimed_slow => rl.RED,
+            .active_stix => rl.SKYBLUE,
+        };
+    };
 };
 
 const DrawMode = enum {
@@ -52,6 +81,42 @@ const DrawMode = enum {
 const Point = struct {
     x: i32,
     y: i32,
+
+    const from_index = fn(i: usize): Point {
+        return .{
+            .x = @intCast(i % GRID_WIDTH),
+            .y = @intCast(i / GRID_WIDTH),
+        };
+    };
+
+    const from_vec2 = fn(v: rl.Vector2): Point {
+        return .{
+            .x = @intFromFloat(@floor(v.x)),
+            .y = @intFromFloat(@floor(v.y)),
+        };
+    };
+
+    const into_index = fn(self): usize {
+        return @intCast(self.y * GRID_WIDTH + self.x);
+    };
+
+    /// Center of the point's cell in units of screen pixels
+    const cell_center_px = fn(self): rl.Vector2 {
+        return rl.vec2(
+            @floatFromInt(self.x * SCALE) + SCALE / 2.0,
+            @floatFromInt(self.y * SCALE) + HUD_HEIGHT_PX + SCALE / 2.0,
+        );
+    };
+
+    /// Checks if the point is valid relative to the grid size
+    const valid = fn(self): bool {
+        return self.x < GRID_WIDTH and self.y < GRID_HEIGHT;
+    };
+};
+
+/// Converts grid float coordinates to screen pixels
+const grid_to_px = fn(v: rl.Vector2): rl.Vector2 {
+    return rl.vec2(v.x * SCALE, HUD_HEIGHT_PX + v.y * SCALE);
 };
 
 const Direction = enum {
@@ -69,61 +134,115 @@ const Direction = enum {
             .right => .{ .x = 1, .y = 0 },
         };
     };
+
+    const opposite = fn(self): Direction {
+        return match (self) {
+            .down => .up,
+            .up => .down,
+            .left => .right,
+            .right => .left,
+        };
+    };
+
+    const turn_left = fn(self): Direction {
+        return match (self) {
+            .down => .right,
+            .up => .left,
+            .left => .down,
+            .right => .up,
+        };
+    };
+
+    const turn_right = fn(self): Direction {
+        return match (self) {
+            .down => .left,
+            .up => .right,
+            .left => .up,
+            .right => .down,
+        };
+    };
 };
 
 const Player = struct {
     position: Point,
-    direction: std.Option(Direction),
+    prev_position: Point,
+    facing: Direction, /// Last movement direction
     is_drawing: bool,
     draw_mode: DrawMode,
-    speed_accum: f32,
-    stix_path: [GRID_AREA]Point,
+    move_accum: f32,
+    stix_path: [GRID_TOTAL_AREA]Point, /// Idx = 0 is border anchor, rest is active cells
     stix_len: usize,
-    idle_timer: f32,
+    idle_timer: f32, // Seconds stopped while drawing
     fuse_active: bool,
-    fuse_index: usize, /// Index into `stix_path`
+    fuse_index: usize, /// Index into `stix_path` has burned to
     fuse_accum: f32,
+
+    const update = fn(&mut self, state: &mut GameState, dt: f32): void {};
 };
 
-const QixSegment = struct {
-    a: rl.Vector2,
-    b: rl.Vector2,
-};
+const QixSegment = struct { a: rl.Vector2, b: rl.Vector2 };
 
-const QixEntity = struct {
+const Qix = struct {
     active: bool,
-    history: [8]QixSegment, /// Ring buf of trailing segments
-    head_idx: usize,
     endpoint_a: rl.Vector2, /// Grid coordinates
-    endpoint_b: rl.Vector2, /// Grid coordinates
     velocity_a: rl.Vector2, /// Grid coordinates
+    endpoint_b: rl.Vector2, /// Grid coordinates
     velocity_b: rl.Vector2, /// Grid coordinates
-    jitter_timer: f32,
+    trail: [QIX_TRAIL_LEN]QixSegment, /// Ring buf of trailing segments
+    trail_head_idx: usize,
+    trail_timer: f32,
+    steer_timer: f32,
+    hue: f32,
+
+    const update = fn(&mut self, state: &mut GameState, dt: f32): void {};
 };
 
 const Sparx = struct {
     active: bool,
+    spawn_timer: f32, /// Counts down before it enters the board
     position: Point,
     direction: Direction, /// Current direciton
     prefer_left: bool, /// Always turn left at the crossroads
-    is_super: bool, /// Whether or not it can chase onto ActiveStix
     move_accum: f32,
+
+    const update = fn(&mut self, state: &mut GameState, dt: f32): void {};
+};
+
+const Mode = enum {
+    playing,
+    dying, /// Death freeze and respawn + game over
+    level_clear, /// Show percent and advance level
+    game_over, /// Wait for enter to reset
+};
+
+const Input = struct {
+    dir: std.Option(Direction), /// the one cardinal direction to move in
+    fast_held: bool,
+    slow_held: bool,
+    confirm_pressed: bool, /// Enter, edge-triggered
+    debug_pressed: [4]bool,
+    last_pressed: std.Option(Direction),
 };
 
 const GameState = struct {
-    grid: [GRID_AREA]Cell,
-    pixels: [GRID_AREA]rl.Color,
+    mode: Mode,
+    mode_timer: f32,
+    grid: [GRID_TOTAL_AREA]Cell,
+    pixels: [GRID_TOTAL_AREA]rl.Color,
     board_dirty: bool, /// `pixels` needs to be uploaded to Texture2D
+    board_tex: rl.Texture2D,
     player: Player,
-    qix: [2]QixEntity, /// 2 on level 3+, only 1 beforehand
-    sparx: [4]Sparx,
+    qix: Qix, // TODO: 2 qix to split
+    sparx: [2]Sparx, // TODO: Spawn another pair of these fellas
     score: u32,
     lives: u8,
     level: u32,
-    claimed_cells: u32,
-    total_interior_cells: u32,
-    target_percentage: f32 = 0.75,
-    split_multiplier: u32,
+    unclaimed_cells: u32, /// Derived after every claim
+
+    // BFS scratch
+    visited: [GRID_TOTAL_AREA]bool,
+    queue: [GRID_TOTAL_AREA]u16,
+    input: Input, /// Sampled once per frame
 
     const new = fn(allocator: std.mem.Allocator): std.Result(^mut GameState, std.mem.AllocError) {
         let self = allocator.create(GameState)?;
@@ -147,12 +266,48 @@ const GameState = struct {
     const deinit = fn(^mut self, allocator: std.mem.Allocator): void {
         allocator.destroy(self);
     };
+
+    const update = fn(&mut self, dt: f32): void {
+        match (self.mode) {
+            .playing => {
+                self.player.update(self, dt);
+                if (self.mode != .playing) return;
+                self.qix.update(self, dt);
+                if (self.mode != .playing) return;
+                for (self.sparx) |&mut sparx| {
+                    sparx.update(self, dt);
+                }
+            },
+            .dying => {
+                self.mode_timer -= dt;
+                self.qix.update(self, dt); // even in death i be swirlin
+                if (self.mode_timer <= 0) self.finish_death();
+            },
+            .level_clear => {
+                self.mode_timer -= dt;
+                if (self.mode_timer <= 0) self.start_level();
+            },
+            .game_over => {
+                if (self.input.confirm_pressed) self.start_new_game();
+            },
+        };
+    };
+
+    const start_new_game = fn(&mut self): void {};
+
+    const start_level = fn(&mut self): void {
+        self.level++;
+    };
+
+    const finish_death = fn(&mut self): void {};
 };
 
 pub const main = fn(): std.Result(void, std.AnyError) {
     let mut gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
     defer _ = gpa.deinit();
     let allocator = gpa.allocator();
+
+    let mut random: std.random.Wyrand = .new(0xDEADBEEF);
 
     let state = GameState.new(allocator)?;
     defer state.deinit(allocator);
