@@ -7,6 +7,7 @@ const GRID_WIDTH = 160;
 const GRID_HEIGHT = 120;
 const GRID_TOTAL_AREA = GRID_WIDTH * GRID_HEIGHT;
 const GRID_INTERIOR_AREA = (GRID_WIDTH - 2) * (GRID_HEIGHT - 2);
+const LINE_BUF_LEN = GRID_WIDTH + GRID_HEIGHT;
 
 const HUD_HEIGHT_PX = 60;
 const BOARD_WIDTH_PX = SCALE * GRID_WIDTH;
@@ -54,16 +55,37 @@ const PLAYER_COLOR = rl.RED;
 
 const Vec2Ext = interface {
     /// Computes element-wise `self` + `other`
-    const plus = fn(self, other: rl.Vector2): rl.Vector2 {
+    const add = fn(self, other: rl.Vector2): rl.Vector2 {
         return rl.vec2(self.x + other.x, self.y + other.y);
     };
 
     /// Computes element-wise `self` - `other`
-    const minus = fn(self, other: rl.Vector2): rl.Vector2 {
+    const sub = fn(self, other: rl.Vector2): rl.Vector2 {
         return rl.vec2(self.x - other.x, self.y - other.y);
     };
 
-    /// Scales every element of the vector by `factor`
+    /// Element-wise negation of `self`
+    const negate = fn(self): rl.Vector2 {
+        return rl.vec2(-self.x, -self.y);
+    };
+
+    /// The magnitude of `self`
+    const magnitude = fn(self): f32 {
+        return @sqrt(self.magnitude2());
+    };
+
+    /// The magnitude of `self` squared
+    const magnitude2 = fn(self): f32 {
+        return self.x * self.x + self.y * self.y;
+    };
+
+    /// Unit vector of `self`
+    const normalize = fn(self): rl.Vector2 {
+        let len = self.magnitude();
+        return if (len < 0.0001) rl.vec2(1, 0) else rl.vec2(self.x / len, self.y / len);
+    };
+
+    /// Scales every element of `self` by `factor`
     const scale = fn(self, factor: f32): rl.Vector2 {
         return rl.vec2(self.x * factor, self.y * factor);
     };
@@ -91,6 +113,10 @@ const Cell = enum {
     const is_solid_for_qix = fn(self): bool {
         return self != .unclaimed and self != .active_stix;
     };
+
+    const is_active_stix = fn(self): bool {
+        return self == .active_stix;
+    };
 };
 
 const DrawMode = enum {
@@ -113,12 +139,12 @@ const DrawMode = enum {
     };
 };
 
-const Point = struct {
+@[derive(std.cmp.Equatable)] const Point = struct {
     x: i32,
     y: i32,
 
     const new = fn(x: i32, y: i32): Point {
-        return .{ .x = x, .y = x };
+        return .{ .x = x, .y = y };
     };
 
     const from_index = fn(i: usize): Point {
@@ -258,7 +284,14 @@ const Player = struct {
     };
 };
 
-const QixSegment = struct { a: rl.Vector2, b: rl.Vector2 };
+const QixSegment = struct {
+    a: rl.Vector2,
+    b: rl.Vector2,
+
+    const new = fn(a: rl.Vector2, b: rl.Vector2): QixSegment {
+        return .{ .a = a, .b = b };
+    };
+};
 
 const Qix = struct {
     active: bool,
@@ -272,20 +305,97 @@ const Qix = struct {
     steer_timer: f32,
     hue: f32,
 
-    const update = fn(&mut self, state: &mut GameState, dt: f32): void {};
+    const update = fn(&mut self, state: &mut GameState, dt: f32): void {
+        if (!self.active) return;
+        let spd = speed(state.level);
+
+        // Steering
+        self.steer_timer -= dt;
+        if (self.steer_timer <= 0) {
+            let new_velocity = fn(v: rl.Vector2): rl.Vector2 {
+                return v.add(state.rand_vec2(-0.6, 0.6)).normalize().scale(
+                    spd * state.rand_f32(0.6, 1.4),
+                );
+            };
+
+            self.steer_timer = state.rand_f32(0.15, 0.45);
+            self.velocity_a = new_velocity(self.velocity_a);
+            self.velocity_b = new_velocity(self.velocity_b);
+        }
+
+        // Elastic length constraint
+        let d = self.endpoint_b.sub(self.endpoint_a);
+        let len = d.magnitude();
+        if (len > QIX_MAX_LEN) {
+            let pull = d.normalize().scale(spd * 0.5);
+            self.velocity_a = self.velocity_a.add(pull);
+            self.velocity_b = self.velocity_b.sub(pull);
+        } else if (len < QIX_MIN_LEN) {
+            let push = d.normalize().scale(spd * 0.5);
+            self.velocity_a = self.velocity_a.sub(push);
+            self.velocity_b = self.velocity_b.add(push);
+        }
+
+        // Move each endpoint
+        let .{ |old_a|, |old_b| } = .{ self.endpoint_a, self.endpoint_b };
+        self.move_and_bounce(state, dt);
+
+        // Keep the whole segment in unclaimed space
+        if (state.line_any(self.endpoint_a, self.endpoint_b, Cell.is_solid_for_qix)) {
+            self.endpoint_a = old_a;
+            self.endpoint_b = old_b;
+            self.velocity_a = self.velocity_a.negate();
+            self.velocity_b = self.velocity_b.negate();
+        }
+
+        // Push the trail
+        self.trail_timer -= dt;
+        if (self.trail_timer <= 0) {
+            self.trail_timer = 0.03;
+            self.trail_head_idx = (self.trail_head_idx + 1) % QIX_TRAIL_LEN;
+            self.trail[self.trail_head_idx] = .new(self.endpoint_a, self.endpoint_b);
+        }
+
+        // Collision to slap to player when they're bad
+        if (state.player.is_drawing and
+            state.line_any(self.endpoint_a, self.endpoint_b, Cell.is_active_stix)) {
+            state.kill_player();
+        }
+    };
+
+    const move_and_bounce = fn(&mut self, state: &mut GameState, dt: f32): void {
+        let apply = fn(pos: &mut rl.Vector2, vel: &mut rl.Vector2): void {
+            let nx = pos.x + vel.x * dt;
+            if (state.cell_at(.from_vec2(rl.vec2(nx, pos.y))).is_solid_for_qix()) {
+                vel.x = -vel.x;
+            } else {
+                pos.x = nx;
+            }
+
+            let ny = pos.y + vel.y * dt;
+            if (state.cell_at(.from_vec2(rl.vec2(pos.x, ny))).is_solid_for_qix()) {
+                vel.y = -vel.y;
+            } else {
+                pos.y = ny;
+            }
+        };
+
+        apply(&mut self.endpoint_a, &mut self.velocity_a);
+        apply(&mut self.endpoint_b, &mut self.velocity_b);
+    };
 
     const spawn = fn(&mut self, state: &mut GameState): void {
         let center = rl.vec2(GRID_WIDTH / 2, GRID_HEIGHT / 2);
         let ang = state.rand_f32(0, std.math.tau);
         let offset = rl.vec2(@cos(ang), @sin(ang)).scale(6.0);
 
-        self.endpoint_a = center.plus(offset);
-        self.velocity_a = state.random_unit().scale(speed(state.level));
-        self.endpoint_b = center.minus(offset);
-        self.velocity_b = state.random_unit().scale(speed(state.level));
+        self.endpoint_a = center.add(offset);
+        self.velocity_a = state.rand_unit().scale(speed(state.level));
+        self.endpoint_b = center.sub(offset);
+        self.velocity_b = state.rand_unit().scale(speed(state.level));
 
         for (self.trail) |&mut trail| {
-            trail = .{ .a = self.endpoint_a, .b = self.endpoint_b };
+            trail = .new(self.endpoint_a, self.endpoint_b);
         }
         self.trail_head_idx = 0;
         self.trail_timer = 0;
@@ -448,9 +558,14 @@ const GameState = struct {
     };
 
     /// Creates a random unit vector
-    const random_unit = fn(&mut self): rl.Vector2 {
+    const rand_unit = fn(&mut self): rl.Vector2 {
         let rand = self.rand_f32(0, std.math.tau);
         return rl.vec2(@cos(rand), @sin(rand));
+    };
+
+    /// Creates a random vector with each component between `lo` and `hi`
+    const rand_vec2 = fn(&mut self, lo: f32, hi: f32): rl.Vector2 {
+        return rl.vec2(self.rand_f32(lo, hi), self.rand_f32(lo, hi));
     };
 
     const update = fn(&mut self, dt: f32): void {
@@ -711,6 +826,55 @@ const GameState = struct {
         self.draw_hud()?;
         self.draw_mode_overlay();
         return .ok;
+    };
+
+    /// Write the cells from `a` to `b` (inclusive) into `buf`. Returns the number written
+    const line_cells = fn(a: rl.Vector2, b: rl.Vector2, buf: []mut Point): usize {
+        let mut .{ |x0|, |y0| } = .{
+            @intFromFloat(i32, @floor(a.x)),
+            @intFromFloat(i32, @floor(a.y)),
+        };
+        let .{ |x1|, |y1| } = .{
+            @intFromFloat(i32, @floor(b.x)),
+            @intFromFloat(i32, @floor(b.y)),
+        };
+        let .{ |dx|, |dy| } = .{ @abs(x1 - x0), @abs(y1 - y0) };
+        let .{ |sx|, |sy| } = .{
+            if (x0 < x1) 1 else -1,
+            if (y0 < y1) 1 else -1,
+        };
+
+        let mut err = dx + dy;
+        let mut n: usize = 0;
+
+        loop {
+            buf[n] = .new(x0, y0);
+            n += 1;
+            if ((x0 == x1 and y0 == y1) or n == buf.len) return n;
+            let e2 = 2 * err;
+            if (e2 >= dy) {
+                err += dy;
+                x0 += sx;
+            }
+            if (e2 <= dx) {
+                err += dx;
+                y0 += sy;
+            }
+        }
+    };
+
+    /// True if any cell under the segment satisfied pred
+    const line_any = fn(
+        &self,
+        a: rl.Vector2,
+        b: rl.Vector2,
+        pred: impl Fn(cell: Cell): bool,
+    ): bool {
+        let mut buf: [LINE_BUF_LEN]Point = undefined;
+        let n = line_cells(a, b, buf[..]);
+        for (buf[0..n]) |point| {
+            if (pred(self.cell_at(point))) return true;
+        } else return false;
     };
 };
 
