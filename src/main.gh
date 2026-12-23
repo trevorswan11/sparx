@@ -49,6 +49,27 @@ const STIX_COLOR = rl.SKYBLUE;
 const HUD_BACKGROUND_COLOR = BACKGROUND_COLOR;
 const FUSE_BURNED_COLOR = rl.LIGHTGRAY;
 const FUSE_SPARK_COLOR = rl.ORANGE;
+const SPARX_COLOR = rl.YELLOW;
+const PLAYER_COLOR = rl.RED;
+
+const Vec2Ext = interface {
+    /// Computes element-wise `self` + `other`
+    const plus = fn(self, other: rl.Vector2): rl.Vector2 {
+        return rl.vec2(self.x + other.x, self.y + other.y);
+    };
+
+    /// Computes element-wise `self` - `other`
+    const minus = fn(self, other: rl.Vector2): rl.Vector2 {
+        return rl.vec2(self.x - other.x, self.y - other.y);
+    };
+
+    /// Scales every element of the vector by `factor`
+    const scale = fn(self, factor: f32): rl.Vector2 {
+        return rl.vec2(self.x * factor, self.y * factor);
+    };
+};
+
+impl Vec2Ext for rl.Vector2 {}
 
 const Cell = enum {
     unclaimed,
@@ -57,7 +78,7 @@ const Cell = enum {
     claimed_slow,
     active_stix, /// The line being drawn currently
 
-    pub const into_color = fn(self): rl.Color {
+    const into_color = fn(self): rl.Color {
         return match (self) {
             .unclaimed => BACKGROUND_COLOR,
             .border => BORDER_COLOR,
@@ -65,6 +86,10 @@ const Cell = enum {
             .claimed_slow => SLOW_CLAIM_COLOR,
             .active_stix => STIX_COLOR,
         };
+    };
+
+    const is_solid_for_qix = fn(self): bool {
+        return self != .unclaimed and self != .active_stix;
     };
 };
 
@@ -249,7 +274,24 @@ const Qix = struct {
 
     const update = fn(&mut self, state: &mut GameState, dt: f32): void {};
 
-    const spawn = fn(&mut self, state: &mut GameState): void {};
+    const spawn = fn(&mut self, state: &mut GameState): void {
+        let center = rl.vec2(GRID_WIDTH / 2, GRID_HEIGHT / 2);
+        let ang = state.rand_f32(0, std.math.tau);
+        let offset = rl.vec2(@cos(ang), @sin(ang)).scale(6.0);
+
+        self.endpoint_a = center.plus(offset);
+        self.velocity_a = state.random_unit().scale(speed(state.level));
+        self.endpoint_b = center.minus(offset);
+        self.velocity_b = state.random_unit().scale(speed(state.level));
+
+        for (self.trail) |&mut trail| {
+            trail = .{ .a = self.endpoint_a, .b = self.endpoint_b };
+        }
+        self.trail_head_idx = 0;
+        self.trail_timer = 0;
+        self.steer_timer = 0;
+        self.active = true;
+    };
 
     /// Scales with level number only, bounded by player speed for now
     const speed = fn(level: u32): f32 {
@@ -348,6 +390,9 @@ const Input = struct {
 };
 
 const GameState = struct {
+    allocator: std.mem.Allocator,
+    random: std.random.Xorshift64,
+
     mode: Mode,
     mode_timer: f32,
 
@@ -369,15 +414,14 @@ const GameState = struct {
     visited: [GRID_TOTAL_AREA]bool,
     queue: [GRID_TOTAL_AREA]u16,
 
-    random: std.random.Wyrand,
     input: Input, /// Sampled once per frame
 
     const new = fn(allocator: std.mem.Allocator): std.Result(^mut GameState, std.mem.AllocError) {
         let self = allocator.create(GameState)?;
-        errdefer self.deinit(allocator);
 
-        self.board_tex = create_board_texture();
+        self.allocator = allocator;
         self.random = .new(0xDEADBEEF);
+        self.board_tex = create_board_texture();
         self.reset_board();
         self.start_new_game();
 
@@ -391,9 +435,22 @@ const GameState = struct {
         return tex;
     };
 
-    const deinit = fn(&mut self, allocator: std.mem.Allocator): void {
+    const deinit = fn(&mut self): void {
         rl.UnloadTexture(self.board_tex);
-        allocator.destroy(^mut self);
+        self.allocator.destroy(^mut self);
+    };
+
+    /// Uniform f32 in between `lo` and `hi`
+    const rand_f32 = fn(&mut self, lo: f32, hi: f32): f32 {
+        const upper = 10000;
+        let r: f32 = @floatFromInt(self.random.below(u32, upper));
+        return lo + (hi - lo) * (r / upper);
+    };
+
+    /// Creates a random unit vector
+    const random_unit = fn(&mut self): rl.Vector2 {
+        let rand = self.rand_f32(0, std.math.tau);
+        return rl.vec2(@cos(rand), @sin(rand));
     };
 
     const update = fn(&mut self, dt: f32): void {
@@ -536,7 +593,80 @@ const GameState = struct {
         return false;
     };
 
-    const render = fn(&mut self): void {
+    const draw_hud = fn(&mut self): std.Result(void, std.fmt.Error) {
+        rl.DrawRectangle(
+            0,
+            0,
+            WINDOW_HEIGHT,
+            WINDOW_WIDTH,
+            HUD_BACKGROUND_COLOR,
+        );
+
+        self.draw_label_number(16, 20, "SCORE {}", self.score)?;
+        self.draw_label_number(
+            150,
+            20,
+            "CLAIMED {}% / TARGET {}%",
+            @intFromFloat(u32, @floor(self.claimed_percent() * 100)),
+            @intFromFloat(u32, TARGET_PERCENT * 100),
+        )?;
+        self.draw_label_number(680, 20, "LEVEL {}", self.level)?;
+
+        for (0..self.lives) |k| {
+            rl.DrawPoly(rl.vec2(520 + @floatFromInt(f32, k) * 22, 30), 4, 7, 45, PLAYER_COLOR);
+        }
+        return .ok;
+    };
+
+    const draw_label_number = fn(
+        &self,
+        x: i32,
+        y: i32,
+        comptime fmt: []u8,
+        args...,
+    ): std.Result(void, std.fmt.Error) {
+        let mut buf: [128]u8 = @splat(0);
+        let text = std.fmt.buf_print(buf[..], fmt, args...)?;
+        rl.DrawText(@ptrCast(text.ptr), x, y, 20, rl.WHITE);
+        return .ok;
+    };
+
+    const draw_mode_overlay = fn(&mut self): void {
+        match (self.mode) {
+            .level_clear => centered_text("LEVEL CLEAR", 40),
+            .game_over => {
+                centered_text("GAME OVER", 48);
+                if (rl.blink(rl.GetTime(), 2.0)) {
+                    centered_text_below("PRESS ENTER", 20);
+                }
+            },
+            _ => {},
+        }
+    };
+
+    const centered_text = fn(text: ^c_char, size: c_int): void {
+        let w = rl.MeasureText(text, size);
+        rl.DrawText(
+            text,
+            (WINDOW_WIDTH - w) / 2,
+            HUD_HEIGHT_PX + BOARD_HEIGHT_PX / 2 - size / 2,
+            size,
+            rl.WHITE,
+        );
+    };
+
+    const centered_text_below = fn(text: ^c_char, size: c_int): void {
+        let w = rl.MeasureText(text, size);
+        rl.DrawText(
+            text,
+            (WINDOW_WIDTH - w) / 2,
+            HUD_HEIGHT_PX + BOARD_HEIGHT_PX / 2 + 40,
+            size,
+            rl.WHITE,
+        );
+    };
+
+    const render = fn(&mut self): std.Result(void, std.fmt.Error) {
         if (self.board_dirty) {
             rl.UpdateTexture(self.board_tex, self.pixels.ptr);
             self.board_dirty = false;
@@ -556,6 +686,31 @@ const GameState = struct {
         );
 
         self.player.maybe_draw_fuse();
+        self.qix.draw();
+
+        // sparx
+        for (self.sparx) |sparx| {
+            if (sparx.active) {
+                let c = sparx.position.cell_center_px();
+                let flicker = 0.6 + 0.4 * @sin(rl.GetTime() * 30.0);
+                rl.DrawCircleV(c, SCALE * 0.9, rl.fade(SPARX_COLOR, @floatCast(flicker)));
+            }
+        }
+
+        // player
+        if (self.mode != .dying or rl.blink(rl.GetTime(), 8.0)) {
+            rl.DrawPoly(
+                self.player.position.cell_center_px(),
+                4,
+                SCALE * 1.2,
+                45.0,
+                PLAYER_COLOR,
+            );
+        }
+
+        self.draw_hud()?;
+        self.draw_mode_overlay();
+        return .ok;
     };
 };
 
@@ -565,7 +720,7 @@ pub const main = fn(): std.Result(void, std.AnyError) {
     let allocator = gpa.allocator();
 
     let state = GameState.new(allocator)?;
-    defer state.deinit(allocator);
+    defer state.deinit();
 
     rl.InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Sparx");
     defer rl.CloseWindow();
@@ -580,7 +735,7 @@ pub const main = fn(): std.Result(void, std.AnyError) {
             state.update(DT);
             state.input.clear_edge_inputs();
         }
-        state.render();
+        state.render()?;
     }
     return .ok;
 };

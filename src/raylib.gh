@@ -17,7 +17,7 @@ pub const CloseWindow = rl.CloseWindow;
 pub const SetTargetFPS = rl.SetTargetFPS;
 pub const WindowShouldClose = rl.WindowShouldClose;
 pub const GetFrameTime = rl.GetFrameTime;
-pub const GetTime = rl.GetTime;
+pub const GetTime = rl.GetTime; /// Get elapsed time in seconds since InitWindow()
 
 // drawing
 pub const BeginDrawing = rl.BeginDrawing;
@@ -87,6 +87,14 @@ pub const vec2 = fn(x: f32, y: f32): Vector2 {
 pub const fade = fn(color: Color, alpha: f32): Color {
     color.a = @intFromFloat(255f32 * std.math.clamp(alpha, 0, 1));
     return color;
+};
+
+/// `true` for the first half of each cycle
+/// - `time` is assumed to be in seconds
+/// - `hz` is assumed to be in blnks per second
+pub const blink = fn(time: f64, hz: f64): bool {
+    let blinks = time * hz;
+    return (blinks - @floor(blinks)) < 0.5;
 };
 
 /// Converts a floating point hue to the RGB raylib color representation
