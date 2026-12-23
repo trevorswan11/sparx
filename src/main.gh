@@ -145,7 +145,7 @@ const DrawMode = enum {
     };
 
     /// The point multiplier for the mode
-    const point_multiplier = fn(self): i32 {
+    const point_multiplier = fn(self): u32 {
         return match (self) {
             .fast => 1,
             .slow => 2,
@@ -171,6 +171,10 @@ const DrawMode = enum {
 
     const into_index = fn(self): usize {
         return @intCast(self.y * GRID_WIDTH + self.x);
+    };
+
+    const try_into_index = fn(self): std.Option(usize) {
+        return if (self.valid()) .some(@intCast(self.y * GRID_WIDTH + self.x)) else .none;
     };
 
     /// Center of the point's cell in units of screen pixels
@@ -387,7 +391,7 @@ const Player = struct {
         }
     };
 
-    const reset = fn(&mut self): void {
+    const reset_stix = fn(&mut self): void {
         self.is_drawing = false;
         self.stix_len = 0;
         self.fuse.reset();
@@ -775,7 +779,7 @@ const GameState = struct {
     const start_level = fn(&mut self, next_level: u32): void {
         self.level = next_level;
         self.reset_board();
-        self.player.reset();
+        self.player.reset_stix();
         self.player.position = .new(GRID_WIDTH / 2, GRID_HEIGHT - 1);
         self.player.facing = .left;
         self.qix.spawn(self);
@@ -831,7 +835,7 @@ const GameState = struct {
             }
             p.position = p.stix_path[0];
         }
-        p.reset();
+        p.reset_stix();
         p.move_accum = 0;
 
         // Lives saturated cuz why not
@@ -1054,15 +1058,14 @@ const GameState = struct {
             if (self.grid[pt.into_index()] == .border) return pt;
             unroll for (CARDINALS) |d| {
                 let n = pt.add(d);
-                if (n.valid() and !self.visited[n.into_index()]) {
-                    let n_idx = n.into_index();
+                if (n.try_into_index()) |n_idx| if (!self.visited[n_idx]) {
                     self.visited[n_idx] = true;
                     self.queue[tail] = @intCast(n_idx);
                     tail += 1;
                 }
             }
         }
-        @panic("The board should always have a border");
+        return from;
     };
 
     /// The .border cell farthest from `from`
@@ -1082,8 +1085,8 @@ const GameState = struct {
             last = .from_index(self.queue[head]);
             unroll for (CARDINALS) |d| {
                 let n = last.add(d);
-                if (self.cell_at(n) == .border and !self.visited[n.into_index()]) {
-                    let n_idx = n.into_index();
+                if (n.try_into_index()) |n_idx| if (self.cell_at(n) == .border and
+                    !self.visited[n_idx]) {
                     self.visited[n_idx] = true;
                     self.queue[tail] = @intCast(n_idx);
                     tail += 1;
@@ -1093,7 +1096,88 @@ const GameState = struct {
         return last;
     };
 
-    const claim = fn(&mut self): void {};
+    const claim = fn(&mut self): void {
+        let p = &mut self.player;
+        let fill: Cell = if (p.draw_mode == .slow) .claimed_slow else .claimed_fast;
+
+        // Commit the stix
+        for (1..p.stix_len) |k| {
+            self.set_cell(p.stix_path[k].into_index(), .border);
+        }
+
+        // Seed the BFS from every unclaiimed cell under the Qix's line
+        self.visited = @splat(false);
+        let mut head: usize = 0;
+        let mut tail: usize = 0;
+        let mut line_buf: [LINE_BUF_LEN]Point = undefined;
+        let line_buf_idx = line_cells(self.qix.endpoint_a, self.qix.endpoint_b, line_buf[..]);
+
+        for (line_buf[0..line_buf_idx]) |cell_pt| {
+            let i = cell_pt.into_index();
+            if (self.grid[i] == .unclaimed and !self.visited[i]) {
+                self.visited[i] = true;
+                self.queue[tail] = @intCast(i);
+                tail += 1;
+            }
+        }
+        // TODO: Seed the other qix
+
+        // Perform the BFS
+        while (head < tail) : (head += 1) {
+            let i: usize = self.queue[head];
+            let pt: Point = .from_index(i);
+            unroll for (CARDINALS) |d| {
+                let n = pt.add(d);
+                if (n.try_into_index()) |n_idx| if (!self.visited[n_idx] and
+                    self.grid[n_idx] == .unclaimed) {
+                    self.visited[n_idx] = true;
+                    self.queue[tail] = @intCast(n_idx);
+                    tail += 1;
+                }
+            }
+        }
+
+        // Every unclaimed cell the Qix can't reach is enclosed
+        let mut newly: u32 = 0;
+        for (0..GRID_TOTAL_AREA) |i| {
+            if (self.grid[i] == .unclaimed and !self.visited[i]) {
+                self.set_cell(i, fill);
+                newly += 1;
+            }
+        }
+
+        // Bury border cells that no longer touch unclaimed space
+        for (0..GRID_TOTAL_AREA) |i| {
+            if (self.grid[i] == .border and !self.has_neighbor(.from_index(i), .unclaimed)) {
+                self.set_cell(i, fill);
+            }
+        }
+
+        // Recount
+        self.unclaimed_cells = @intCast(std.mem.count(
+            Cell,
+            .scalar,
+            self.grid[..],
+            .unclaimed,
+        ));
+
+        // Score newly claimed
+        self.score += newly * p.draw_mode.point_multiplier();
+
+        // Reset player stix state and its fuse
+        p.reset_stix();
+
+        // Anything standing on a now_buried cell gets moved to the new border
+        if (self.cell_at(p.position) != .border) p.position = self.nearest_border(p.position);
+        for (self.sparx) |&mut sparx| {
+            if (sparx.active and self.cell_at(sparx.position) != .border) {
+                sparx.position = self.nearest_border(sparx.position);
+            }
+        }
+
+        // Maybe clear the level
+        if (self.claimed_percent() >= TARGET_PERCENT) self.begin_level_clear();
+    };
 };
 
 pub const main = fn(): std.Result(void, std.AnyError) {
