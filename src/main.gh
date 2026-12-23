@@ -47,14 +47,6 @@ const CARDINALS_AND_DIAGS: [8]Point = .{
     .new(1, 1),
 };
 
-const GridExt = interface {
-    const into_grid_coord = fn(self): struct { usize, usize } {
-        return .{ self % GRID_WIDTH, @divFloor(self, GRID_WIDTH) };
-    };
-};
-
-impl GridExt for usize {}
-
 const BACKGROUND_COLOR = rl.BLACK;
 const BORDER_COLOR = rl.WHITE;
 const FAST_CLAIM_COLOR = rl.BLUE;
@@ -1051,7 +1043,7 @@ const GameState = struct {
 
         self.visited[from_idx] = true;
         self.queue[tail] = @intCast(from_idx);
-        head += 1;
+        tail += 1;
 
         while (head < tail) : (head += 1) {
             let pt: Point = .from_index(self.queue[head]);
