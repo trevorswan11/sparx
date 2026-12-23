@@ -402,10 +402,9 @@ const Player = struct {
 
     const extend_stix = fn(&mut self, state: &mut GameState, next: Point, dir: Direction): bool {
         // The new cell may not be adjacent to any active path cell other than the tip
-        for (CARDINALS) |d| {
+        unroll for (CARDINALS) |d| {
             let n = next.add(d);
-            if (n == self.position) continue;
-            if (state.cell_at(n) == .active_stix) return false;
+            if (n != self.position and state.cell_at(n) == .active_stix) return false;
         }
 
         let next_idx = next.into_index();
@@ -584,7 +583,43 @@ const Sparx = struct {
         };
     };
 
-    const update = fn(&mut self, state: &mut GameState, dt: f32): void {};
+    const update = fn(&mut self, state: &mut GameState, dt: f32): void {
+        if (!self.active) {
+            self.spawn_timer -= dt;
+            if (self.spawn_timer <= 0) {
+                // respawn at furthest live border
+                self.active = true;
+                self.position = state.farthest_border(state.player.position);
+            }
+            return;
+        }
+
+        self.move_accum += speed(state.level) * dt;
+        while (self.move_accum >= 1.0) : (self.move_accum -= 1.0) {
+            self.step(state);
+            if (self.position == state.player.position) {
+                state.kill_player();
+                return;
+            }
+        }
+    };
+
+    const step = fn(&mut self, state: &mut GameState): void {
+        let turn1 =
+            if (self.prefer_left) self.direction.turn_left() else self.direction.turn_right();
+        let turn2 =
+            if (self.prefer_left) self.direction.turn_right() else self.direction.turn_left();
+        let order: [4]Direction = .{ self.direction, turn1, turn2, self.direction.opposite() };
+
+        for (order) |d| {
+            let n = self.position.add(d.into_point());
+            if (state.cell_at(n) == .border) {
+                self.position = n;
+                self.direction = d;
+                return;
+            }
+        }
+    };
 
     /// Scales with level number only, bounded by player speed for now
     const speed = fn(level: u32): f32 {
@@ -806,11 +841,12 @@ const GameState = struct {
             return;
         }
 
-        // TODO: BFS to spawn sparx away from player
+        // Push sparx away so the player doesn't get spawn camped
         for (self.sparx) |&mut sp| {
             sp.active = false;
             sp.spawn_timer = 1.5;
         }
+        self.mode = .playing;
     };
 
     const set_cell = fn(&mut self, i: usize, c: Cell): void {
@@ -1000,6 +1036,61 @@ const GameState = struct {
         for (buf[0..n]) |point| {
             if (pred(self.cell_at(point))) return true;
         } else return false;
+    };
+
+    /// The .border cell closest to `from`
+    const nearest_border = fn(&mut self, from: Point): Point {
+        self.visited = @splat(false);
+        let mut head: usize = 0;
+        let mut tail: usize = 0;
+        let from_idx = from.into_index();
+
+        self.visited[from_idx] = true;
+        self.queue[tail] = @intCast(from_idx);
+        head += 1;
+
+        while (head < tail) : (head += 1) {
+            let pt: Point = .from_index(self.queue[head]);
+            if (self.grid[pt.into_index()] == .border) return pt;
+            unroll for (CARDINALS) |d| {
+                let n = pt.add(d);
+                if (n.valid() and !self.visited[n.into_index()]) {
+                    let n_idx = n.into_index();
+                    self.visited[n_idx] = true;
+                    self.queue[tail] = @intCast(n_idx);
+                    tail += 1;
+                }
+            }
+        }
+        @panic("The board should always have a border");
+    };
+
+    /// The .border cell farthest from `from`
+    const farthest_border = fn(&mut self, from: Point): Point {
+        let start = if (self.cell_at(from) == .border) from else self.nearest_border(from);
+        self.visited = @splat(false);
+
+        let mut head: usize = 0;
+        let mut tail: usize = 0;
+        let start_idx = start.into_index();
+        self.visited[start_idx] = true;
+        self.queue[tail] = @intCast(start_idx);
+        tail += 1;
+
+        let mut last = start;
+        while (head < tail) : (head += 1) {
+            last = .from_index(self.queue[head]);
+            unroll for (CARDINALS) |d| {
+                let n = last.add(d);
+                if (self.cell_at(n) == .border and !self.visited[n.into_index()]) {
+                    let n_idx = n.into_index();
+                    self.visited[n_idx] = true;
+                    self.queue[tail] = @intCast(n_idx);
+                    tail += 1;
+                }
+            }
+        }
+        return last;
     };
 
     const claim = fn(&mut self): void {};
