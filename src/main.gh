@@ -19,18 +19,19 @@ const PLAYER_WALK_SPEED = 40.0;
 const PLAYER_FAST_SPEED = 40.0;
 const PLAYER_SLOW_SPEED = 20.0;
 
-const FUSE_DELAY: std.time.Duration = .millis(350); /// Time idle before fuse lights
+const FUSE_DELAY: std.time.Duration = .from_millis(350); /// Time idle before fuse lights
 const FUSE_SPEED = 30.0; /// Cells / second
 
 const QIX_TRAIL_LEN = 8;
 const QIX_MIN_LEN = 6.0;
 const QIX_MAX_LEN = 22.0;
 
-const DEATH_PAUSE: std.time.Duration = .millis(1500);
-const LEVEL_CLEAR_PAUSE: std.time.Duration = .millis(2500);
-const SPARX_SPAWN_STAGGER: std.time.Duration = .millis(2000); // Time between sparx entering
+const DEATH_PAUSE_SECS = 1.5;
+const LEVEL_CLEAR_PAUSE_SECS = 2.5;
+const SPARX_SPAWN_STAGGER_SECS = 2.0; // Time between sparx entering
 
 const TARGET_PERCENT = 0.75;
+const BONUS_PER_PERCENT = 1000; // TODO: i dont remember what the arcade in troy does
 
 const GridExt = interface {
     const into_grid_coord = fn(self): struct { usize, usize } {
@@ -39,6 +40,15 @@ const GridExt = interface {
 };
 
 impl GridExt for usize {}
+
+const BACKGROUND_COLOR = rl.BLACK;
+const BORDER_COLOR = rl.WHITE;
+const FAST_CLAIM_COLOR = rl.BLUE;
+const SLOW_CLAIM_COLOR = rl.RED;
+const STIX_COLOR = rl.SKYBLUE;
+const HUD_BACKGROUND_COLOR = BACKGROUND_COLOR;
+const FUSE_BURNED_COLOR = rl.LIGHTGRAY;
+const FUSE_SPARK_COLOR = rl.ORANGE;
 
 const Cell = enum {
     unclaimed,
@@ -49,11 +59,11 @@ const Cell = enum {
 
     pub const into_color = fn(self): rl.Color {
         return match (self) {
-            .unclaimed => rl.BLACK,
-            .border => rl.WHITE,
-            .claimed_fast => rl.BLUE,
-            .claimed_slow => rl.RED,
-            .active_stix => rl.SKYBLUE,
+            .unclaimed => BACKGROUND_COLOR,
+            .border => BORDER_COLOR,
+            .claimed_fast => FAST_CLAIM_COLOR,
+            .claimed_slow => SLOW_CLAIM_COLOR,
+            .active_stix => STIX_COLOR,
         };
     };
 };
@@ -82,18 +92,16 @@ const Point = struct {
     x: i32,
     y: i32,
 
+    const new = fn(x: i32, y: i32): Point {
+        return .{ .x = x, .y = x };
+    };
+
     const from_index = fn(i: usize): Point {
-        return .{
-            .x = @intCast(i % GRID_WIDTH),
-            .y = @intCast(i / GRID_WIDTH),
-        };
+        return new(@intCast(i % GRID_WIDTH), @intCast(i / GRID_WIDTH));
     };
 
     const from_vec2 = fn(v: rl.Vector2): Point {
-        return .{
-            .x = @intFromFloat(@floor(v.x)),
-            .y = @intFromFloat(@floor(v.y)),
-        };
+        return new(@intFromFloat(@floor(v.x)), @intFromFloat(@floor(v.y)));
     };
 
     const into_index = fn(self): usize {
@@ -112,6 +120,10 @@ const Point = struct {
     const valid = fn(self): bool {
         return self.x < GRID_WIDTH and self.y < GRID_HEIGHT;
     };
+
+    const add = fn(self, other: Point): Point {
+        return new(self.x + other.x, self.y + other.y);
+    };
 };
 
 /// Converts grid float coordinates to screen pixels
@@ -128,10 +140,20 @@ const Direction = enum {
     /// The pointwise direciton the player moves in
     const into_point = fn(self): Point {
         return match (self) {
-            .down => .{ .x = 0, .y = 1 },
-            .up => .{ .x = 0, .y = -1 },
-            .left => .{ .x = -1, .y = 0 },
-            .right => .{ .x = 1, .y = 0 },
+            .down => .new(0, 1),
+            .up => .new(0, -1),
+            .left => .new(-1, 0),
+            .right => .new(1, 0),
+        };
+    };
+
+    /// The raylib arrow key the direction corresponds to
+    const into_keyboard_key = fn(self): rl.KeyboardKey {
+        return match (self) {
+            .down => .KEY_DOWN,
+            .up => .KEY_UP,
+            .left => .KEY_LEFT,
+            .right => .KEY_RIGHT,
         };
     };
 
@@ -178,6 +200,37 @@ const Player = struct {
     fuse_accum: f32,
 
     const update = fn(&mut self, state: &mut GameState, dt: f32): void {};
+
+    const reset_stix = fn(&mut self): void {
+        self.is_drawing = false;
+        self.stix_len = 0;
+        self.fuse_active = false;
+        self.fuse_index = 0;
+        self.fuse_accum = 0.0;
+        self.idle_timer = 0.0;
+    };
+
+    /// Draws the fuse only if it is active
+    const maybe_draw_fuse = fn(&mut self): void {
+        if (!self.fuse_active) return;
+
+        for (0..self.fuse_index) |k| {
+            let c = self.stix_path[k];
+            rl.DrawRectangle(
+                c.x * SCALE,
+                HUD_HEIGHT_PX + c.y * SCALE,
+                SCALE,
+                SCALE,
+                FUSE_BURNED_COLOR,
+            );
+        }
+        let tip = self.stix_path[self.fuse_index].cell_center_px();
+        rl.DrawCircleV(
+            tip,
+            @floatCast(SCALE * (0.8 + 0.3 * @sin(rl.GetTime() * 40.0))),
+            FUSE_SPARK_COLOR,
+        );
+    };
 };
 
 const QixSegment = struct { a: rl.Vector2, b: rl.Vector2 };
@@ -195,6 +248,23 @@ const Qix = struct {
     hue: f32,
 
     const update = fn(&mut self, state: &mut GameState, dt: f32): void {};
+
+    const spawn = fn(&mut self, state: &mut GameState): void {};
+
+    /// Scales with level number only, bounded by player speed for now
+    const speed = fn(level: u32): f32 {
+        return @min(14.0 + 3.0 * @floatFromInt(f32, level - 1), 40.0);
+    };
+
+    const draw = fn(&mut self): void {
+        for (0..QIX_TRAIL_LEN) |k| {
+            // march from oldest to newest
+            let slot = (self.trail_head_idx + 1 + k) % QIX_TRAIL_LEN;
+            let segment = self.trail[slot];
+            let t: f32 = @floatFromInt(k + 1) / QIX_TRAIL_LEN;
+            let color = rl.fade()
+        }
+    };
 };
 
 const Sparx = struct {
@@ -205,7 +275,25 @@ const Sparx = struct {
     prefer_left: bool, /// Always turn left at the crossroads
     move_accum: f32,
 
+    /// Creates a new inactive sparx
+    const new = fn(spawn_timer: f32, dir: Direction, prefer_left: bool): Sparx {
+        let top_mid: Point = .new(GRID_WIDTH / 2, 0);
+        return .{
+            .active = false,
+            .spawn_timer = spawn_timer,
+            .position = top_mid,
+            .direction = dir,
+            .prefer_left = prefer_left,
+            .move_accum = 0,
+        };
+    };
+
     const update = fn(&mut self, state: &mut GameState, dt: f32): void {};
+
+    /// Scales with level number only, bounded by player speed for now
+    const speed = fn(level: u32): f32 {
+        return @min(18.0 + 2.5 * @floatFromInt(f32, level - 1), PLAYER_WALK_SPEED);
+    };
 };
 
 const Mode = enum {
@@ -222,18 +310,55 @@ const Input = struct {
     confirm_pressed: bool, /// Enter, edge-triggered
     debug_pressed: [4]bool,
     last_pressed: std.Option(Direction),
+
+    /// Polls the keys and returns the most recent ordered input
+    /// UP > DOWN > LEFT > RIGHT
+    const poll_keys = fn(): std.Option(Direction) {
+        return if (rl.IsKeyPressed(.KEY_UP)) .some(.up)
+            else if (rl.IsKeyPressed(.KEY_DOWN)) .some(.down)
+            else if (rl.IsKeyPressed(.KEY_LEFT)) .some(.left)
+            else if (rl.IsKeyPressed(.KEY_RIGHT)) .some(.right)
+            else .none;
+    };
+
+    /// Polls the keys and applies the state to the input itself
+    const sample = fn(&mut self): void {
+        match (poll_keys()) {
+            .some(|d|) if rl.IsKeyPressed(d.into_keyboard_key()) => self.dir = .some(d),
+            _ => {
+                self.dir = if (rl.IsKeyPressed(.KEY_UP)) .some(.up)
+                    else if (rl.IsKeyPressed(.KEY_DOWN)) .some(.down)
+                    else if (rl.IsKeyPressed(.KEY_LEFT)) .some(.left)
+                    else if (rl.IsKeyPressed(.KEY_RIGHT)) .some(.right)
+                    else .none;
+            },
+        }
+        self.last_pressed = self.dir;
+
+        self.fast_held = rl.IsKeyDown(.KEY_Z);
+        self.slow_held = rl.IsKeyDown(.KEY_X);
+        self.confirm_pressed = self.confirm_pressed or rl.IsKeyPressed(.KEY_ENTER);
+    };
+
+    const clear_edge_inputs = fn(&mut self): void {
+        self.confirm_pressed = false;
+        self.debug_pressed = @splat(false);
+    };
 };
 
 const GameState = struct {
     mode: Mode,
     mode_timer: f32,
+
     grid: [GRID_TOTAL_AREA]Cell,
     pixels: [GRID_TOTAL_AREA]rl.Color,
     board_dirty: bool, /// `pixels` needs to be uploaded to Texture2D
     board_tex: rl.Texture2D,
+
     player: Player,
     qix: Qix, // TODO: 2 qix to split
     sparx: [2]Sparx, // TODO: Spawn another pair of these fellas
+
     score: u32,
     lives: u8,
     level: u32,
@@ -242,29 +367,32 @@ const GameState = struct {
     // BFS scratch
     visited: [GRID_TOTAL_AREA]bool,
     queue: [GRID_TOTAL_AREA]u16,
+
+    random: std.random.Wyrand,
     input: Input, /// Sampled once per frame
 
     const new = fn(allocator: std.mem.Allocator): std.Result(^mut GameState, std.mem.AllocError) {
         let self = allocator.create(GameState)?;
         errdefer self.deinit(allocator);
 
-        // Zero the grid and set the border cells
-        self.grid = @splat(.unclaimed);
-        self.pixels = @splat(rl.WHITE);
-        for (self.grid, self.pixels, 0..) |&mut cell, &mut pixel, i| {
-            let .{ |col|, |row| } = i.into_grid_coord();
-            let edge = (col == 0 or col == GRID_WIDTH - 1) or (row == 0 or row == GRID_HEIGHT - 1);
-            if (edge) {
-                cell = .border;
-                pixel = rl.BLACK;
-            }
-        }
+        self.board_tex = create_board_texture();
+        self.random = .new(0xDEADBEEF);
+        self.reset_board();
+        self.start_new_game();
 
         return self;
     };
 
-    const deinit = fn(^mut self, allocator: std.mem.Allocator): void {
-        allocator.destroy(self);
+    const create_board_texture = fn(): rl.Texture2D {
+        let img = rl.GenImageColor(GRID_WIDTH, GRID_HEIGHT, BACKGROUND_COLOR);
+        defer rl.UnloadImage(img);
+        let tex = rl.LoadTextureFromImage(img);
+        return tex;
+    };
+
+    const deinit = fn(&mut self, allocator: std.mem.Allocator): void {
+        rl.UnloadTexture(self.board_tex);
+        allocator.destroy(^mut self);
     };
 
     const update = fn(&mut self, dt: f32): void {
@@ -285,7 +413,7 @@ const GameState = struct {
             },
             .level_clear => {
                 self.mode_timer -= dt;
-                if (self.mode_timer <= 0) self.start_level();
+                if (self.mode_timer <= 0) self.start_level(self.level + 1);
             },
             .game_over => {
                 if (self.input.confirm_pressed) self.start_new_game();
@@ -293,13 +421,141 @@ const GameState = struct {
         };
     };
 
-    const start_new_game = fn(&mut self): void {};
+    const CARDINALS: [4]Point = .{ .new(0, -1), .new(0, 1), .new(-1, 0), .new(1, 0) };
 
-    const start_level = fn(&mut self): void {
-        self.level++;
+    const CARDINALS_AND_DIAGS: [8]Point = .{
+        .new(-1, -1),
+        .new(0, -1),
+        .new(1, -1),
+        .new(-1, 0),
+        .new(1, 0),
+        .new(-1, 1),
+        .new(0, 1),
+        .new(1, 1),
     };
 
-    const finish_death = fn(&mut self): void {};
+    const start_new_game = fn(&mut self): void {
+        self.score = 0;
+        self.lives = 3;
+        self.start_level(1);
+    };
+
+    const start_level = fn(&mut self, next_level: u32): void {
+        self.level = next_level;
+        self.reset_board();
+        self.player.reset_stix();
+        self.player.position = .new(GRID_WIDTH / 2, GRID_HEIGHT - 1);
+        self.player.facing = .left;
+        self.qix.spawn(self);
+
+        // TODO: programatically do this
+        self.sparx[0] = .new(1.0, .left, true);
+        self.sparx[1] = .new(1.0 + SPARX_SPAWN_STAGGER_SECS, .right, false);
+        self.mode = .playing;
+    };
+
+    const reset_board = fn(&mut self): void {
+        const far_x_edge = GRID_WIDTH - 1;
+        const far_y_edge = GRID_HEIGHT - 1;
+        for (0..GRID_TOTAL_AREA) |i| {
+            let p: Point = .from_index(i);
+            let edge = match (.{ p.x, p.y }) {
+                .{ 0, _ }, .{ far_x_edge, _ } => true,
+                .{ _, 0 }, .{ _, far_y_edge } => true,
+                _ => false,
+            };
+            self.set_cell(i, if (edge) .border else .unclaimed);
+        }
+        self.unclaimed_cells = GRID_INTERIOR_AREA;
+    };
+
+    const claimed_percent = fn(&self): f32 {
+        return 1.0 - (@floatFromInt(f32, self.unclaimed_cells) / GRID_INTERIOR_AREA);
+    };
+
+    const begin_level_clear = fn(&mut self): void {
+        let percent = self.claimed_percent();
+        // Bonus past the target
+        let bonus = @max(@intFromFloat(u32, (percent - TARGET_PERCENT) * 100.0), 0);
+        self.score += bonus * BONUS_PER_PERCENT;
+        self.mode = .level_clear;
+        self.mode_timer = LEVEL_CLEAR_PAUSE_SECS;
+    };
+
+    /// This is idempotent :)
+    const kill_player = fn(&mut self): void {
+        if (self.mode != .playing) return;
+        self.mode = .dying;
+        self.mode_timer = DEATH_PAUSE_SECS;
+    };
+
+    const finish_death = fn(&mut self): void {
+        let p = &mut self.player;
+
+        // Erase stix and move player home
+        if (p.is_drawing) {
+            for (1..p.stix_len) |k| {
+                self.set_cell(p.stix_path[k].into_index(), .unclaimed);
+                p.position = p.stix_path[0];
+            }
+        }
+        p.reset_stix();
+        p.move_accum = 0;
+
+        // Lives saturated cuz why not
+        self.lives -|= 1;
+        if (self.lives == 0) {
+            self.mode = .game_over;
+            return;
+        }
+
+        // TODO: BFS to spawn sparx away from player
+        for (self.sparx) |&mut sp| {
+            sp.active = false;
+            sp.spawn_timer = 1.5;
+        }
+    };
+
+    const set_cell = fn(&mut self, i: usize, c: Cell): void {
+        self.grid[i] = c;
+        self.pixels[i] = c.into_color();
+        self.board_dirty = true;
+    };
+
+    const cell_at = fn(&self, p: Point): Cell {
+        if (!p.valid()) return .claimed_fast;
+        return self.grid[p.into_index()];
+    };
+
+    /// If the `point` has a neighbor of Cell `kind`
+    const has_neighbor = fn(&self, p: Point, kind: Cell): bool {
+        unroll for (CARDINALS_AND_DIAGS) |d| {
+            if (self.cell_at(p.add(d)) == kind) return true;
+        }
+        return false;
+    };
+
+    const render = fn(&mut self): void {
+        if (self.board_dirty) {
+            rl.UpdateTexture(self.board_tex, self.pixels.ptr);
+            self.board_dirty = false;
+        }
+
+        rl.BeginDrawing();
+        defer rl.EndDrawing();
+        rl.ClearBackground(HUD_BACKGROUND_COLOR);
+
+        // Board is scaled to its nearest neighbor
+        rl.DrawTextureEx(
+            self.board_tex,
+            rl.vec2(0, HUD_HEIGHT_PX),
+            0,
+            SCALE,
+            rl.WHITE,
+        );
+
+        self.player.maybe_draw_fuse();
+    };
 };
 
 pub const main = fn(): std.Result(void, std.AnyError) {
@@ -307,18 +563,23 @@ pub const main = fn(): std.Result(void, std.AnyError) {
     defer _ = gpa.deinit();
     let allocator = gpa.allocator();
 
-    let mut random: std.random.Wyrand = .new(0xDEADBEEF);
-
     let state = GameState.new(allocator)?;
     defer state.deinit(allocator);
 
     rl.InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Sparx");
     defer rl.CloseWindow();
-
     rl.SetTargetFPS(60);
+
+    let mut accum: f32 = 0.0;
     while (!rl.WindowShouldClose()) {
-        rl.BeginDrawing();
-        defer rl.EndDrawing();
+        state.input.sample();
+
+        accum += @min(rl.GetFrameTime(), 0.25);
+        while (accum >= DT) : (accum -= DT) {
+            state.update(DT);
+            state.input.clear_edge_inputs();
+        }
+        state.render();
     }
     return .ok;
 };
