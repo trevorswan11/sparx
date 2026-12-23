@@ -262,7 +262,8 @@ const Qix = struct {
             let slot = (self.trail_head_idx + 1 + k) % QIX_TRAIL_LEN;
             let segment = self.trail[slot];
             let t: f32 = @floatFromInt(k + 1) / QIX_TRAIL_LEN;
-            let color = rl.fade()
+            let color = rl.fade(rl.hue_to_color(self.hue + @floatFromInt(k) * 0.04), t);
+            rl.DrawLineEx(grid_to_px(segment.a), grid_to_px(segment.b), 2.0, color);
         }
     };
 };
@@ -583,3 +584,7 @@ pub const main = fn(): std.Result(void, std.AnyError) {
     }
     return .ok;
 };
+
+test {
+    import "raylib.gh";
+}

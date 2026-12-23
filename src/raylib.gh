@@ -4,10 +4,12 @@ import std;
 
 // types
 pub const Vector2 = rl.Vector2;
+
 pub const Color = rl.Color;
 pub const Rectangle = rl.Rectangle;
 pub const Image = rl.Image;
 pub const Texture2D = rl.Texture2D;
+pub const KeyboardKey = rl.KeyboardKey;
 
 // window and timing
 pub const InitWindow = rl.InitWindow;
@@ -30,11 +32,11 @@ pub const DrawPoly = rl.DrawPoly;
 pub const MeasureText = rl.MeasureText;
 
 // input wrapped bc header uses c_int which isn't strongly typed
-pub const IsKeyDown = fn(key: rl.KeyboardKey): bool {
+pub const IsKeyDown = fn(key: KeyboardKey): bool {
     return rl.IsKeyDown(@intCast(@backingInt(key)));
 };
 
-pub const IsKeyPressed = fn(key: rl.KeyboardKey): bool {
+pub const IsKeyPressed = fn(key: KeyboardKey): bool {
     return rl.IsKeyPressed(@intCast(@backingInt(key)));
 };
 
@@ -78,7 +80,7 @@ pub const MAGENTA = make_color(255, 0, 255, 255); /// Magenta
 
 // math
 pub const vec2 = fn(x: f32, y: f32): Vector2 {
-    return .{.x = x, .y = y};
+    return .{ .x = x, .y = y };
 };
 
 /// Computes the equivalent of raylib's Fade, clamping alpha before scaling it
@@ -86,3 +88,59 @@ pub const fade = fn(color: Color, alpha: f32): Color {
     color.a = @intFromFloat(255f32 * std.math.clamp(alpha, 0, 1));
     return color;
 };
+
+/// Converts a floating point hue to the RGB raylib color representation
+pub const hue_to_color = fn(hue: f32): Color {
+    let h = blk: {
+        let mut h = hue % 360.0;
+        if (h < 0.0) { h += 360.0; }
+        break :blk h / 60.0;
+    };
+    let x = 1.0 - @abs((h % 2) - 1.0);
+
+    let .{ |r|, |g|, |b| }: struct { f32, f32, f32 } = if (0 <= h and h < 1) .{ 1, x, 0 }
+        else if (1 <= h and h < 2) .{ x, 1, 0 }
+        else if (2 <= h and h < 3) .{ 0, 1, x }
+        else if (3 <= h and h < 4) .{ 0, x, 1 }
+        else if (4 <= h and h < 5) .{ x, 0, 1 }
+        else .{ 1, 0, x };
+
+    return .{
+        .r = @intFromFloat(255 * std.math.clamp(r, 0, 1)),
+        .g = @intFromFloat(255 * std.math.clamp(g, 0, 1)),
+        .b = @intFromFloat(255 * std.math.clamp(b, 0, 1)),
+        .a = 1,
+    };
+};
+
+@[testing] const ColorRGB = struct { u8, u8, u8 };
+
+@[testing] const color_as_tuple = fn(c: Color): ColorRGB {
+    return .{ c.r, c.g, c.b };
+};
+
+test hue_to_color "primaries and secondaries" {
+    std.testing.expect_equal(color_as_tuple(hue_to_color(0)), .{ 255, 0, 0 })?;
+    std.testing.expect_equal(color_as_tuple(hue_to_color(60)), .{ 255, 255, 0 })?;
+    std.testing.expect_equal(color_as_tuple(hue_to_color(120)), .{ 0, 255, 0 })?;
+    std.testing.expect_equal(color_as_tuple(hue_to_color(180)), .{ 0, 255, 255 })?;
+    std.testing.expect_equal(color_as_tuple(hue_to_color(240)), .{ 0, 0, 255 })?;
+    std.testing.expect_equal(color_as_tuple(hue_to_color(300)), .{ 255, 0, 255 })?;
+}
+
+test hue_to_color "midpoints" {
+    std.testing.expect_equal(color_as_tuple(hue_to_color(30)), .{ 255, 127, 0 })?;
+    std.testing.expect_equal(color_as_tuple(hue_to_color(90)), .{ 127, 255, 0 })?;
+    std.testing.expect_equal(color_as_tuple(hue_to_color(150)), .{ 0, 255, 127 })?;
+    std.testing.expect_equal(color_as_tuple(hue_to_color(210)), .{ 0, 127, 255 })?;
+    std.testing.expect_equal(color_as_tuple(hue_to_color(270)), .{ 127, 0, 255 })?;
+    std.testing.expect_equal(color_as_tuple(hue_to_color(330)), .{ 255, 0, 127 })?;
+}
+
+test hue_to_color "wrap arround" {
+    std.testing.expect_equal(color_as_tuple(hue_to_color(360)), .{ 255, 0, 0 })?;
+    std.testing.expect_equal(color_as_tuple(hue_to_color(420)), .{ 255, 255, 0 })?;
+    std.testing.expect_equal(color_as_tuple(hue_to_color(720)), .{ 255, 0, 0 })?;
+    std.testing.expect_equal(color_as_tuple(hue_to_color(-60)), .{ 255, 0, 255 })?;
+    std.testing.expect_equal(color_as_tuple(hue_to_color(-360)), .{ 255, 0, 0 })?;
+}
