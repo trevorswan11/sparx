@@ -1,0 +1,217 @@
+import "../consts.gh" as consts;
+import "../raylib.gh" as rl;
+import "../geometry.gh" as geom;
+import "state.gh" as sim_state;
+
+const GameState = sim_state.GameState;
+const Point = geom.Point;
+const Direction = geom.Direction;
+const CARDINALS = geom.CARDINALS;
+
+const PLAYER_FAST_SPEED = consts.PLAYER_FAST_SPEED;
+const PLAYER_SLOW_SPEED = consts.PLAYER_SLOW_SPEED;
+const GRID_TOTAL_AREA = consts.GRID_TOTAL_AREA;
+const HUD_HEIGHT_PX = consts.HUD_HEIGHT_PX;
+const SCALE = consts.SCALE;
+const FUSE_BURNED_COLOR = consts.FUSE_BURNED_COLOR;
+const PLAYER_WALK_SPEED = consts.PLAYER_WALK_SPEED;
+const FUSE_DELAY = consts.FUSE_DELAY;
+const FUSE_SPEED = consts.FUSE_SPEED;
+const FUSE_SPARK_COLOR = consts.FUSE_SPARK_COLOR;
+const STIX_COLOR_SLOW = consts.STIX_COLOR_SLOW;
+
+pub const DrawMode = enum {
+    fast,
+    slow,
+
+    pub const speed = fn(self): f32 {
+        return match (self) {
+            .fast => PLAYER_FAST_SPEED,
+            .slow => PLAYER_SLOW_SPEED,
+        };
+    };
+
+    /// The point multiplier for the mode
+    pub const point_multiplier = fn(self): u32 {
+        return match (self) {
+            .fast => 1,
+            .slow => 2,
+        };
+    };
+};
+
+pub const Fuse = struct {
+    active: bool,
+    path_index: usize, /// Index into the player's `stix_path` has burned to
+    accum: f32,
+
+    pub const reset = fn(&mut self): void {
+        self.active = false;
+        self.path_index = 0;
+        self.accum = 0.0;
+    };
+
+    pub const update = fn(&mut self, state: &mut GameState, dt: f32): void {
+        let p = &mut state.player;
+        p.idle_timer += dt;
+        if (!self.active) {
+            if (p.idle_timer < FUSE_DELAY) return;
+            self.active = true;
+            self.path_index = 0;
+            self.accum = 0.0;
+        }
+
+        self.accum += FUSE_SPEED * dt;
+        while (self.accum >= 1.0) : (self.accum -= 1.0) {
+            self.path_index += 1;
+            if (self.path_index >= p.stix_len - 1) {
+                // the fuse reached the stinker
+                state.kill_player();
+                return;
+            }
+        }
+    };
+
+    /// Draws the fuse only if it is active
+    pub const draw = fn(&mut self, stix_path: []mut Point): void {
+        if (!self.active) return;
+
+        for (0..self.path_index) |k| {
+            let c = stix_path[k];
+            rl.DrawRectangle(
+                c.x * SCALE,
+                HUD_HEIGHT_PX + c.y * SCALE,
+                SCALE,
+                SCALE,
+                FUSE_BURNED_COLOR,
+            );
+        }
+        let tip = stix_path[self.path_index].cell_center_px();
+        rl.DrawCircleV(
+            tip,
+            @floatCast(SCALE * (0.8 + 0.3 * @sin(rl.GetTime() * 40.0))),
+            FUSE_SPARK_COLOR,
+        );
+    };
+};
+
+pub const Player = struct {
+    pub position: Point,
+    pub prev_position: Point,
+    pub facing: Direction, /// Last movement direction
+    pub is_drawing: bool,
+    pub draw_mode: DrawMode,
+    pub move_accum: f32,
+    pub stix_path: [GRID_TOTAL_AREA]Point, /// Idx = 0 is border anchor, rest is active cells
+    pub stix_len: usize,
+    pub idle_timer: f32, // Seconds stopped while drawing
+    pub fuse: Fuse,
+
+    pub const update = fn(&mut self, state: &mut GameState, dt: f32): void {
+        // Check if moving is possible rn
+        let draw_held = state.input.fast_held or state.input.slow_held;
+        let .some(|dir|) = state.input.dir.filter(fn(_: &Direction): bool {
+            return !self.is_drawing or draw_held;
+        }) else {
+            self.move_accum = 0.0;
+            if (self.is_drawing) self.fuse.update(state, dt);
+            return;
+        }
+
+        self.idle_timer = 0.0;
+        let speed = if (!self.is_drawing) PLAYER_WALK_SPEED else self.draw_mode.speed();
+        self.move_accum += speed * dt;
+
+        while (self.move_accum >= 1.0) : (self.move_accum -= 1.0) {
+            let stepped = self.try_step(state, dir, draw_held);
+            if (!stepped) {
+                self.move_accum = 0;
+                break;
+            }
+            if (state.mode != .playing) break;
+            if (self.hits_sparx(state)) {
+                state.kill_player();
+                break;
+            }
+        }
+    };
+
+    /// Returns true if the player moved
+    pub const try_step = fn(&mut self, state: &mut GameState, dir: Direction, draw_held: bool): bool {
+        let next = self.position.add(dir.into_point());
+        let c = state.cell_at(next);
+
+        if (!self.is_drawing) {
+            match (c) {
+                .border => {
+                    self.move_to(next, dir);
+                    return true;
+                },
+                .unclaimed if draw_held => {
+                    // start a stix
+                    self.is_drawing = true;
+                    self.draw_mode = if (state.input.slow_held) .slow else .fast;
+                    self.stix_len = 0;
+                    self.push_stix(self.position);
+                    self.fuse.active = false;
+                    self.fuse.path_index = 0;
+                    self.fuse.accum = 0;
+                    self.idle_timer = 0;
+                    return self.extend_stix(state, next, dir);
+                },
+                _ => return false,
+            }
+        }
+
+        // drawing
+        match (c) {
+            .border => {
+                // prevent 0 area claims
+                if (self.stix_len == 2 and next == self.stix_path[0]) return false;
+                self.move_to(next, dir);
+                state.claim();
+                return true;
+            },
+            .unclaimed => return self.extend_stix(state, next, dir),
+            _ => return false,
+        }
+    };
+
+    pub const reset_stix = fn(&mut self): void {
+        self.is_drawing = false;
+        self.stix_len = 0;
+        self.fuse.reset();
+        self.idle_timer = 0.0;
+    };
+
+    pub const move_to = fn(&mut self, next: Point, dir: Direction): void {
+        self.prev_position = self.position;
+        self.position = next;
+        self.facing = dir;
+    };
+
+    pub const extend_stix = fn(&mut self, state: &mut GameState, next: Point, dir: Direction): bool {
+        // The new cell may not be adjacent to any active path cell other than the tip
+        unroll for (CARDINALS) |d| {
+            let n = next.add(d);
+            if (n != self.position and state.cell_at(n) == .active_stix) return false;
+        }
+
+        let next_idx = next.into_index();
+        state.set_cell(next_idx, .active_stix);
+        if (self.draw_mode == .slow) state.pixels[next_idx] = STIX_COLOR_SLOW;
+        self.push_stix(next);
+        self.move_to(next, dir);
+        return true;
+    };
+
+    pub const push_stix = fn(&mut self, point: Point): void {
+        self.stix_path[self.stix_len++] = point;
+    };
+
+    pub const hits_sparx = fn(&self, state: &GameState): bool {
+        for (state.sparx) |sparx| {
+            if (sparx.active and sparx.position == self.position) return true;
+        } else return false;
+    };
+};

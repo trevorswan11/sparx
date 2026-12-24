@@ -1,0 +1,42 @@
+import std;
+import "raylib.gh" as rl;
+import "geometry.gh" as geom;
+
+const Direction = geom.Direction;
+
+pub const Input = struct {
+    pub dir: std.Option(Direction) = .none, /// the one cardinal direction to move in
+    pub fast_held: bool = false,
+    pub slow_held: bool = false,
+    pub confirm_pressed: bool = false, /// Enter, edge-triggered
+    pub debug_pressed: [4]bool = @splat(false),
+    last_pressed: std.Option(Direction) = .none,
+
+    /// Polls the keys and returns the most recent ordered input that `check` notes
+    /// UP > DOWN > LEFT > RIGHT
+    const poll_keys = fn(check: impl Fn(key: rl.KeyboardKey): bool): std.Option(Direction) {
+        return if (check(.KEY_UP)) .some(.up)
+            else if (check(.KEY_DOWN)) .some(.down)
+            else if (check(.KEY_LEFT)) .some(.left)
+            else if (check(.KEY_RIGHT)) .some(.right)
+            else .none;
+    };
+
+    /// Polls the keys and applies the state to the input itself
+    pub const sample = fn(&mut self): void {
+        if (poll_keys(rl.IsKeyPressed)) |d| self.last_pressed = .some(d);
+        self.dir = match (self.last_pressed) {
+            .some(|d|) if rl.IsKeyDown(d.into_keyboard_key()) => .some(d),
+            _ => poll_keys(rl.IsKeyDown),
+        };
+        self.last_pressed = self.dir;
+
+        self.fast_held = rl.IsKeyDown(.KEY_Z);
+        self.slow_held = rl.IsKeyDown(.KEY_X);
+        self.confirm_pressed = self.confirm_pressed or rl.IsKeyPressed(.KEY_ENTER);
+    };
+
+    pub const clear_edge_inputs = fn(&mut self): void {
+        self.confirm_pressed = false;
+    };
+};

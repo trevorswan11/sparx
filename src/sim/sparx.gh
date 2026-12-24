@@ -1,0 +1,75 @@
+import "../consts.gh" as consts;
+import "../geometry.gh" as geom;
+import "state.gh" as sim_state;
+
+const GameState = sim_state.GameState;
+const Point = geom.Point;
+const Direction = geom.Direction;
+
+const GRID_WIDTH = consts.GRID_WIDTH;
+const PLAYER_WALK_SPEED = consts.PLAYER_WALK_SPEED;
+
+pub const Sparx = struct {
+    pub active: bool,
+    pub spawn_timer: f32, /// Counts down before it enters the board
+    pub position: Point,
+    direction: Direction, /// Current direciton
+    prefer_left: bool, /// Always turn left at the crossroads
+    move_accum: f32,
+
+    /// Creates a new inactive sparx
+    pub const new = fn(spawn_timer: f32, dir: Direction, prefer_left: bool): Sparx {
+        let top_mid: Point = .new(GRID_WIDTH / 2, 0);
+        return .{
+            .active = false,
+            .spawn_timer = spawn_timer,
+            .position = top_mid,
+            .direction = dir,
+            .prefer_left = prefer_left,
+            .move_accum = 0,
+        };
+    };
+
+    pub const update = fn(&mut self, state: &mut GameState, dt: f32): void {
+        if (!self.active) {
+            self.spawn_timer -= dt;
+            if (self.spawn_timer <= 0) {
+                // respawn at furthest live border
+                self.active = true;
+                self.position = state.farthest_border(state.player.position);
+            }
+            return;
+        }
+
+        self.move_accum += speed(state.level) * dt;
+        while (self.move_accum >= 1.0) : (self.move_accum -= 1.0) {
+            self.step(state);
+            if (self.position == state.player.position) {
+                state.kill_player();
+                return;
+            }
+        }
+    };
+
+    const step = fn(&mut self, state: &mut GameState): void {
+        let turn1 =
+            if (self.prefer_left) self.direction.turn_left() else self.direction.turn_right();
+        let turn2 =
+            if (self.prefer_left) self.direction.turn_right() else self.direction.turn_left();
+        let order: [4]Direction = .{ self.direction, turn1, turn2, self.direction.opposite() };
+
+        for (order) |d| {
+            let n = self.position.add(d.into_point());
+            if (state.cell_at(n) == .border) {
+                self.position = n;
+                self.direction = d;
+                return;
+            }
+        }
+    };
+
+    /// Scales with level number only
+    const speed = fn(level: u32): f32 {
+        return @min(18.0 + 2.5 * @floatFromInt(f32, level - 1), PLAYER_WALK_SPEED - 3);
+    };
+};

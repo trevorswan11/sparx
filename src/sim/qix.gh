@@ -1,0 +1,163 @@
+import std;
+import "../consts.gh" as consts;
+import "../raylib.gh" as rl;
+import "../geometry.gh" as geom;
+import "state.gh" as sim_state;
+
+const GameState = sim_state.GameState;
+const Cell = geom.Cell;
+const grid_to_px = geom.grid_to_px;
+
+const GRID_WIDTH = consts.GRID_WIDTH;
+const GRID_HEIGHT = consts.GRID_HEIGHT;
+const QIX_TRAIL_LEN = consts.QIX_TRAIL_LEN;
+const QIX_MIN_LEN = consts.QIX_MIN_LEN;
+const QIX_MAX_LEN = consts.QIX_MAX_LEN;
+const QIX_DASH_CHANCE = consts.QIX_DASH_CHANCE;
+const QIX_DASH_MULT = consts.QIX_DASH_MULT;
+
+pub const QixSegment = struct {
+    pub a: rl.Vector2,
+    pub b: rl.Vector2,
+
+    pub const new = fn(a: rl.Vector2, b: rl.Vector2): QixSegment {
+        return .{ .a = a, .b = b };
+    };
+};
+
+pub const Qix = struct {
+    active: bool,
+    center: rl.Vector2, /// Grid float coordinates
+    velocity: rl.Vector2, /// Cells per second
+    angle: f32, /// radians
+    spin: f32, /// radians per second
+    half_len: f32, /// cells in range [`QIX_MIN_LEN/2`, `QIX_MAX_LEN/2`]
+    len_vel: f32, /// cells per second
+    steer_timer: f32,
+    trail: [QIX_TRAIL_LEN]QixSegment, /// Ring buf of trailing segments
+    trail_head_idx: usize,
+    trail_timer: f32,
+    hue: f32,
+
+    pub const spawn = fn(&mut self, state: &mut GameState): void {
+        self.center = rl.vec2(GRID_WIDTH / 2, GRID_HEIGHT / 2);
+        self.velocity = state.rand_unit().scale(speed(state.level));
+        self.angle = state.rand_f32(0, std.math.tau);
+        self.spin = state.rand_f32(-3, 3);
+        self.half_len = QIX_MIN_LEN;
+        self.len_vel = 0;
+        self.steer_timer = state.rand_f32(0.3, 1.0);
+        self.hue = state.rand_f32(0, 360);
+
+        let .{ |a|, |b| } = self.endpoints();
+        self.trail = @splat(.new(a, b));
+        self.trail_head_idx = 0;
+        self.trail_timer = 0;
+        self.active = true;
+    };
+
+    pub const update = fn(&mut self, state: &mut GameState, dt: f32): void {
+        if (!self.active) return;
+        let spd = speed(state.level);
+
+        // New behavior every 0.3 to 1 secs
+        self.steer_timer -= dt;
+        if (self.steer_timer <= 0) {
+            self.steer_timer = state.rand_f32(0.3, 1.0);
+
+            // Turn the current head
+            let heading = self.velocity.normalize().rotate(state.rand_f32(-1.2, 1.2));
+            let dash = state.rand_f32(0, 1) < QIX_DASH_CHANCE;
+            let s_now = if (dash) spd * QIX_DASH_MULT else spd * state.rand_f32(0.7, 1.1);
+            self.velocity = heading.scale(s_now);
+
+            self.spin = state.rand_f32(-4, 4);
+            self.len_vel = state.rand_f32(-15, 15);
+        }
+
+        // Move, spin, and stretch
+        self.move(state, dt);
+
+        // Trail
+        self.trail_timer -= dt;
+        if (self.trail_timer <= 0) {
+            self.trail_timer = 0.03;
+            let .{ |a|, |b| } = self.endpoints();
+            self.trail_head_idx = (self.trail_head_idx + 1) % QIX_TRAIL_LEN;
+            self.trail[self.trail_head_idx] = .new(a, b);
+        }
+
+        // Color cycling
+        self.hue = (self.hue + dt * 60) % 360;
+
+        // Collition
+        if (state.player.is_drawing) {
+            let .{ |a|, |b| } = self.endpoints();
+            if (state.line_any(a, b, Cell.is_active_stix)) state.kill_player();
+        }
+    };
+
+    const move = fn(&mut self, state: &mut GameState, dt: f32): void {
+        // x component
+        self.center.x += self.velocity.x * dt;
+        if (self.blocked(state)) {
+            self.center.x -= self.velocity.x * dt;
+            self.velocity.x = -self.velocity.x;
+        }
+
+        // y component
+        self.center.y += self.velocity.y * dt;
+        if (self.blocked(state)) {
+            self.center.y -= self.velocity.y * dt;
+            self.velocity.y = -self.velocity.y;
+        }
+
+        // spin
+        self.angle += self.spin * dt;
+        if (self.blocked(state)) {
+            self.angle -= self.spin * dt;
+            self.spin = -self.spin;
+        }
+
+        // stretch
+        let old_len = self.half_len;
+        self.half_len = std.math.clamp(
+            self.half_len + self.len_vel * dt,
+            QIX_MIN_LEN / 2,
+            QIX_MAX_LEN / 2,
+        );
+        if (self.half_len == QIX_MIN_LEN / 2 or self.half_len == QIX_MAX_LEN / 2) {
+            self.len_vel = -self.len_vel;
+        }
+        if (self.blocked(state)) {
+            self.half_len = old_len;
+            self.len_vel = -@abs(self.len_vel);
+        }
+    };
+
+    pub const draw = fn(&mut self): void {
+        for (0..QIX_TRAIL_LEN) |k| {
+            // march from oldest to newest
+            let slot = (self.trail_head_idx + 1 + k) % QIX_TRAIL_LEN;
+            let segment = self.trail[slot];
+            let t: f32 = @floatFromInt(k + 1) / QIX_TRAIL_LEN;
+            let color = rl.fade(rl.hue_to_color(self.hue + @floatFromInt(k) * 12.0), t);
+            rl.DrawLineEx(grid_to_px(segment.a), grid_to_px(segment.b), 2.0, color);
+        }
+    };
+
+    pub const endpoints = fn(&self): struct { rl.Vector2, rl.Vector2 } {
+        let o = rl.vec2(@cos(self.angle), @sin(self.angle)).scale(self.half_len);
+        return .{ self.center.add(o), self.center.sub(o) };
+    };
+
+    const blocked = fn(&self, state: &mut GameState): bool {
+        let .{ |a|, |b| } = self.endpoints();
+        return state.line_any(a, b, Cell.is_solid_for_qix);
+    };
+
+    /// Scales with level number only, bounded by player speed for now
+    const speed = fn(level: u32): f32 {
+        return @min(25.0 + @floatFromInt(f32, level - 1), 27.0);
+    };
+};

@@ -1,0 +1,236 @@
+import std;
+import "raylib.gh" as rl;
+import "consts.gh" as consts;
+
+const GRID_WIDTH = consts.GRID_WIDTH;
+const GRID_HEIGHT = consts.GRID_HEIGHT;
+const SCALE = consts.SCALE;
+const HUD_HEIGHT_PX = consts.HUD_HEIGHT_PX;
+
+const BACKGROUND_COLOR = consts.BACKGROUND_COLOR;
+const BORDER_COLOR = consts.BORDER_COLOR;
+const FAST_CLAIM_COLOR = consts.FAST_CLAIM_COLOR;
+const SLOW_CLAIM_COLOR = consts.SLOW_CLAIM_COLOR;
+const STIX_COLOR_FAST = consts.STIX_COLOR_FAST;
+
+pub const Vec2Ext = interface {
+    /// Computes element-wise `self` + `other`
+    pub const add = fn(self, other: rl.Vector2): rl.Vector2 {
+        return rl.vec2(self.x + other.x, self.y + other.y);
+    };
+
+    /// Computes element-wise `self` - `other`
+    pub const sub = fn(self, other: rl.Vector2): rl.Vector2 {
+        return rl.vec2(self.x - other.x, self.y - other.y);
+    };
+
+    /// Element-wise negation of `self`
+    pub const negate = fn(self): rl.Vector2 {
+        return rl.vec2(-self.x, -self.y);
+    };
+
+    /// The magnitude of `self`
+    pub const magnitude = fn(self): f32 {
+        return @sqrt(self.magnitude2());
+    };
+
+    /// The magnitude of `self` squared
+    pub const magnitude2 = fn(self): f32 {
+        return self.x * self.x + self.y * self.y;
+    };
+
+    /// Unit vector of `self`
+    pub const normalize = fn(self): rl.Vector2 {
+        let len = self.magnitude();
+        return if (len < 0.0001) rl.vec2(1, 0) else rl.vec2(self.x / len, self.y / len);
+    };
+
+    /// Scales every element of `self` by `factor`
+    pub const scale = fn(self, factor: f32): rl.Vector2 {
+        return rl.vec2(self.x * factor, self.y * factor);
+    };
+
+    /// Rotate `self` by `rad` radians
+    pub const rotate = fn(self, rad: f32): rl.Vector2 {
+        let .{ |cos|, |sin| } = .{ @cos(rad), @sin(rad) };
+        return rl.vec2(self.x * cos - self.y * sin, self.x * sin + self.y * cos);
+    };
+};
+
+impl Vec2Ext for rl.Vector2 {}
+
+@[derive(std.cmp.Equatable)] pub const Point = struct {
+    pub x: i32,
+    pub y: i32,
+
+    pub const new = fn(x: i32, y: i32): Point {
+        return .{ .x = x, .y = y };
+    };
+
+    pub const from_index = fn(i: usize): Point {
+        return new(@intCast(i % GRID_WIDTH), @intCast(i / GRID_WIDTH));
+    };
+
+    pub const from_vec2 = fn(v: rl.Vector2): Point {
+        return new(@intFromFloat(@floor(v.x)), @intFromFloat(@floor(v.y)));
+    };
+
+    pub const into_index = fn(self): usize {
+        return @intCast(self.y * GRID_WIDTH + self.x);
+    };
+
+    /// Converts `self` into its index only if it is valid
+    pub const try_into_index = fn(self): std.Option(usize) {
+        return if (self.valid()) .some(@intCast(self.y * GRID_WIDTH + self.x)) else .none;
+    };
+
+    /// Center of the point's cell in units of screen pixels
+    pub const cell_center_px = fn(self): rl.Vector2 {
+        return rl.vec2(
+            @floatFromInt(self.x * SCALE) + SCALE / 2.0,
+            @floatFromInt(self.y * SCALE) + HUD_HEIGHT_PX + SCALE / 2.0,
+        );
+    };
+
+    /// Checks if the point is valid relative to the grid size
+    pub const valid = fn(self): bool {
+        return self.x >= 0 and self.x < GRID_WIDTH and self.y >= 0 and self.y < GRID_HEIGHT;
+    };
+
+    pub const add = fn(self, other: Point): Point {
+        return new(self.x + other.x, self.y + other.y);
+    };
+};
+
+/// Converts grid float coordinates to screen pixels
+pub const grid_to_px = fn(v: rl.Vector2): rl.Vector2 {
+    return rl.vec2(v.x * SCALE, HUD_HEIGHT_PX + v.y * SCALE);
+};
+
+pub const Direction = enum {
+    down,
+    up,
+    left,
+    right,
+
+    /// The pointwise direciton the player moves in
+    pub const into_point = fn(self): Point {
+        return match (self) {
+            .down => .new(0, 1),
+            .up => .new(0, -1),
+            .left => .new(-1, 0),
+            .right => .new(1, 0),
+        };
+    };
+
+    /// The raylib arrow key the direction corresponds to
+    pub const into_keyboard_key = fn(self): rl.KeyboardKey {
+        return match (self) {
+            .down => .KEY_DOWN,
+            .up => .KEY_UP,
+            .left => .KEY_LEFT,
+            .right => .KEY_RIGHT,
+        };
+    };
+
+    pub const opposite = fn(self): Direction {
+        return match (self) {
+            .down => .up,
+            .up => .down,
+            .left => .right,
+            .right => .left,
+        };
+    };
+
+    pub const turn_left = fn(self): Direction {
+        return match (self) {
+            .down => .right,
+            .up => .left,
+            .left => .down,
+            .right => .up,
+        };
+    };
+
+    pub const turn_right = fn(self): Direction {
+        return match (self) {
+            .down => .left,
+            .up => .right,
+            .left => .up,
+            .right => .down,
+        };
+    };
+};
+
+pub const CARDINALS: [4]Point = .{ .new(0, -1), .new(0, 1), .new(-1, 0), .new(1, 0) };
+
+pub const CARDINALS_AND_DIAGS: [8]Point = .{
+    .new(-1, -1),
+    .new(0, -1),
+    .new(1, -1),
+    .new(-1, 0),
+    .new(1, 0),
+    .new(-1, 1),
+    .new(0, 1),
+    .new(1, 1),
+};
+
+pub const Cell = enum {
+    unclaimed,
+    border, /// Walkable live perimeter
+    claimed_fast,
+    claimed_slow,
+    active_stix, /// The line being drawn currently
+
+    pub const into_color = fn(self): rl.Color {
+        return match (self) {
+            .unclaimed => BACKGROUND_COLOR,
+            .border => BORDER_COLOR,
+            .claimed_fast => FAST_CLAIM_COLOR,
+            .claimed_slow => SLOW_CLAIM_COLOR,
+            .active_stix => STIX_COLOR_FAST,
+        };
+    };
+
+    pub const is_solid_for_qix = fn(self): bool {
+        return self != .unclaimed and self != .active_stix;
+    };
+
+    pub const is_active_stix = fn(self): bool {
+        return self == .active_stix;
+    };
+};
+
+/// Write the cells from `a` to `b` (inclusive) into `buf`. Returns the number written
+pub const line_cells = fn(a: rl.Vector2, b: rl.Vector2, buf: []mut Point): usize {
+    let mut .{ |x0|, |y0| } = .{
+        @intFromFloat(i32, @floor(a.x)),
+        @intFromFloat(i32, @floor(a.y)),
+    };
+    let .{ |x1|, |y1| } = .{
+        @intFromFloat(i32, @floor(b.x)),
+        @intFromFloat(i32, @floor(b.y)),
+    };
+    let .{ |dx|, |dy| } = .{ @abs(x1 - x0), -@abs(y1 - y0) };
+    let .{ |sx|, |sy| } = .{
+        if (x0 < x1) 1 else -1,
+        if (y0 < y1) 1 else -1,
+    };
+
+    let mut err = dx + dy;
+    let mut n: usize = 0;
+
+    loop {
+        buf[n] = .new(x0, y0);
+        n += 1;
+        if ((x0 == x1 and y0 == y1) or n == buf.len) return n;
+        let e2 = 2 * err;
+        if (e2 >= dy) {
+            err += dy;
+            x0 += sx;
+        }
+        if (e2 <= dx) {
+            err += dx;
+            y0 += sy;
+        }
+    }
+};
