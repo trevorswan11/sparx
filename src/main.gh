@@ -501,6 +501,10 @@ const Qix = struct {
         }
     };
 
+    const endpoints = fn(&self): struct { rl.Vector2, rl.Vector2 } {
+        return .{ self.endpoint_a, self.endpoint_b };
+    };
+
     const move_and_bounce = fn(&mut self, state: &mut GameState, dt: f32): void {
         let apply = fn(pos: &mut rl.Vector2, vel: &mut rl.Vector2): void {
             let nx = pos.x + vel.x * dt;
@@ -631,12 +635,12 @@ const Mode = enum {
 };
 
 const Input = struct {
-    dir: std.Option(Direction), /// the one cardinal direction to move in
-    fast_held: bool,
-    slow_held: bool,
-    confirm_pressed: bool, /// Enter, edge-triggered
-    debug_pressed: [4]bool,
-    last_pressed: std.Option(Direction),
+    dir: std.Option(Direction) = .none, /// the one cardinal direction to move in
+    fast_held: bool = false,
+    slow_held: bool = false,
+    confirm_pressed: bool = false, /// Enter, edge-triggered
+    debug_pressed: [4]bool = @splat(false),
+    last_pressed: std.Option(Direction) = .none,
 
     /// Polls the keys and returns the most recent ordered input that `check` notes
     /// UP > DOWN > LEFT > RIGHT
@@ -702,6 +706,7 @@ const GameState = struct {
         self.board_tex = create_board_texture();
         self.reset_board();
         self.start_new_game();
+        self.input = .{};
 
         return self;
     };
@@ -1102,7 +1107,8 @@ const GameState = struct {
         let mut head: usize = 0;
         let mut tail: usize = 0;
         let mut line_buf: [LINE_BUF_LEN]Point = undefined;
-        let line_buf_idx = line_cells(self.qix.endpoint_a, self.qix.endpoint_b, line_buf[..]);
+        let .{ |qa|, |qb| } = self.qix.endpoints();
+        let line_buf_idx = line_cells(qa, qb, line_buf[..]);
 
         for (line_buf[0..line_buf_idx]) |cell_pt| {
             let i = cell_pt.into_index();
