@@ -1,10 +1,10 @@
 import "../consts.gh" as consts;
-import "../geometry.gh" as geom;
+import "../geometry.gh" as geometry;
 import "state.gh" as sim_state;
 
 const GameState = sim_state.GameState;
-const Point = geom.Point;
-const Direction = geom.Direction;
+const Point = geometry.Point;
+const Direction = geometry.Direction;
 
 const GRID_WIDTH = consts.GRID_WIDTH;
 const PLAYER_WALK_SPEED = consts.PLAYER_WALK_SPEED;

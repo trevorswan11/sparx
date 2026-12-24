@@ -1,12 +1,12 @@
 import "../consts.gh" as consts;
 import "../raylib.gh" as rl;
-import "../geometry.gh" as geom;
+import "../geometry.gh" as geometry;
 import "state.gh" as sim_state;
 
 const GameState = sim_state.GameState;
-const Point = geom.Point;
-const Direction = geom.Direction;
-const CARDINALS = geom.CARDINALS;
+const Point = geometry.Point;
+const Direction = geometry.Direction;
+const CARDINALS = geometry.CARDINALS;
 
 const PLAYER_FAST_SPEED = consts.PLAYER_FAST_SPEED;
 const PLAYER_SLOW_SPEED = consts.PLAYER_SLOW_SPEED;

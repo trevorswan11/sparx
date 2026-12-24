@@ -1,8 +1,8 @@
 import std;
 import "raylib.gh" as rl;
-import "geometry.gh" as geom;
+import "geometry.gh" as geometry;
 
-const Direction = geom.Direction;
+const Direction = geometry.Direction;
 
 pub const Input = struct {
     pub dir: std.Option(Direction) = .none, /// the one cardinal direction to move in

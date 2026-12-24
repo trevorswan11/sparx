@@ -1,0 +1,52 @@
+import "player.gh" as player;
+import "../geometry.gh" as geometry;
+import "../consts.gh" as consts;
+
+const DrawMode = player.DrawMode;
+const Point = geometry.Point;
+
+const MAX_EVENTS = consts.MAX_EVENTS;
+
+pub const DeathCause = enum { qix, sparx, fuse, super_sparx };
+
+pub const Event = union(enum) {
+    stix_started: DrawMode,
+    stix_step: struct { pub at: Point, pub mode: DrawMode },
+    stix_mode_upgraded: void, // Slow to fast mid draw
+    claimed: struct {
+        pub cells: u32,
+        pub points: u32,
+        pub mode: DrawMode,
+        pub centroid: Point,
+        pub percent: f32,
+    },
+    fuse_lit: void,
+    player_died: struct { pub at: Point, pub cause: DeathCause },
+    respawned: Point,
+    sparx_entered: Point,
+    sparx_went_super: void,
+    sparx_reinforced: Point,
+    qix_split: struct { pub multiplier: u32 },
+    level_cleared: struct { pub percent: f32, pub bonus: u32 },
+    extra_life: void,
+    game_over: void,
+};
+
+pub const EventQueue = struct {
+    items: [MAX_EVENTS]Event,
+    len: usize,
+
+    /// Pushes an event to the queue, dropping it if the queue is full
+    pub const push = fn(&mut self, e: Event): void {
+        if (self.len < self.items.len) {
+            self.items[self.len++] = e;
+        }
+    };
+
+    /// Slices all pushed elements, resetting the queue's length
+    pub const drain = fn(&mut self): []Event {
+        let out = self.items[0..self.len];
+        self.len = 0;
+        return out;
+    };
+};

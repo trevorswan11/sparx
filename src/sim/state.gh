@@ -1,17 +1,17 @@
 import std;
 import "../consts.gh" as consts;
 import "../raylib.gh" as rl;
-import "../geometry.gh" as geom;
+import "../geometry.gh" as geometry;
 import "../input.gh" as input;
 import "player.gh" as player_mod;
 import "qix.gh" as qix_mod;
 import "sparx.gh" as sparx_mod;
 
-const Point = geom.Point;
-const Cell = geom.Cell;
-const CARDINALS = geom.CARDINALS;
-const CARDINALS_AND_DIAGS = geom.CARDINALS_AND_DIAGS;
-const line_cells = geom.line_cells;
+const Point = geometry.Point;
+const Cell = geometry.Cell;
+const CARDINALS = geometry.CARDINALS;
+const CARDINALS_AND_DIAGS = geometry.CARDINALS_AND_DIAGS;
+const line_cells = geometry.line_cells;
 const Input = input.Input;
 const Player = player_mod.Player;
 const Qix = qix_mod.Qix;

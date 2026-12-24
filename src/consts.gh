@@ -45,3 +45,5 @@ pub const FUSE_BURNED_COLOR = rl.LIGHTGRAY;
 pub const FUSE_SPARK_COLOR = rl.ORANGE;
 pub const SPARX_COLOR = rl.YELLOW;
 pub const PLAYER_COLOR = rl.RED;
+
+pub const MAX_EVENTS = 64;

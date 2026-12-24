@@ -1,12 +1,12 @@
 import std;
 import "../consts.gh" as consts;
 import "../raylib.gh" as rl;
-import "../geometry.gh" as geom;
+import "../geometry.gh" as geometry;
 import "state.gh" as sim_state;
 
 const GameState = sim_state.GameState;
-const Cell = geom.Cell;
-const grid_to_px = geom.grid_to_px;
+const Cell = geometry.Cell;
+const grid_to_px = geometry.grid_to_px;
 
 const GRID_WIDTH = consts.GRID_WIDTH;
 const GRID_HEIGHT = consts.GRID_HEIGHT;
