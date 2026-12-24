@@ -3,7 +3,7 @@ import "../raylib.gh" as rl;
 import "../geometry.gh" as geometry;
 import "state.gh" as sim_state;
 
-const GameState = sim_state.GameState;
+const State = sim_state.State;
 const Point = geometry.Point;
 const Direction = geometry.Direction;
 const CARDINALS = geometry.CARDINALS;
@@ -51,7 +51,7 @@ pub const Fuse = struct {
         self.accum = 0.0;
     };
 
-    pub const update = fn(&mut self, state: &mut GameState, dt: f32): void {
+    pub const update = fn(&mut self, state: &mut State, dt: f32): void {
         let p = &mut state.player;
         p.idle_timer += dt;
         if (!self.active) {
@@ -107,7 +107,7 @@ pub const Player = struct {
     pub idle_timer: f32, // Seconds stopped while drawing
     pub fuse: Fuse,
 
-    pub const update = fn(&mut self, state: &mut GameState, dt: f32): void {
+    pub const update = fn(&mut self, state: &mut State, dt: f32): void {
         // Check if moving is possible rn
         let draw_held = state.input.fast_held or state.input.slow_held;
         let .some(|dir|) = state.input.dir.filter(fn(_: &Direction): bool {
@@ -137,7 +137,7 @@ pub const Player = struct {
     };
 
     /// Returns true if the player moved
-    pub const try_step = fn(&mut self, state: &mut GameState, dir: Direction, draw_held: bool): bool {
+    pub const try_step = fn(&mut self, state: &mut State, dir: Direction, draw_held: bool): bool {
         let next = self.position.add(dir.into_point());
         let c = state.cell_at(next);
 
@@ -190,7 +190,7 @@ pub const Player = struct {
         self.facing = dir;
     };
 
-    pub const extend_stix = fn(&mut self, state: &mut GameState, next: Point, dir: Direction): bool {
+    pub const extend_stix = fn(&mut self, state: &mut State, next: Point, dir: Direction): bool {
         // The new cell may not be adjacent to any active path cell other than the tip
         unroll for (CARDINALS) |d| {
             let n = next.add(d);
@@ -209,7 +209,7 @@ pub const Player = struct {
         self.stix_path[self.stix_len++] = point;
     };
 
-    pub const hits_sparx = fn(&self, state: &GameState): bool {
+    pub const hits_sparx = fn(&self, state: &State): bool {
         for (state.sparx) |sparx| {
             if (sparx.active and sparx.position == self.position) return true;
         } else return false;

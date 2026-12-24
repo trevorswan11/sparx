@@ -4,7 +4,7 @@ import "../raylib.gh" as rl;
 import "../geometry.gh" as geometry;
 import "state.gh" as sim_state;
 
-const GameState = sim_state.GameState;
+const State = sim_state.State;
 const Cell = geometry.Cell;
 const grid_to_px = geometry.grid_to_px;
 
@@ -39,7 +39,7 @@ pub const Qix = struct {
     trail_timer: f32,
     hue: f32,
 
-    pub const spawn = fn(&mut self, state: &mut GameState): void {
+    pub const spawn = fn(&mut self, state: &mut State): void {
         self.center = rl.vec2(GRID_WIDTH / 2, GRID_HEIGHT / 2);
         self.velocity = state.rand_unit().scale(speed(state.level));
         self.angle = state.rand_f32(0, std.math.tau);
@@ -56,7 +56,7 @@ pub const Qix = struct {
         self.active = true;
     };
 
-    pub const update = fn(&mut self, state: &mut GameState, dt: f32): void {
+    pub const update = fn(&mut self, state: &mut State, dt: f32): void {
         if (!self.active) return;
         let spd = speed(state.level);
 
@@ -97,7 +97,7 @@ pub const Qix = struct {
         }
     };
 
-    const move = fn(&mut self, state: &mut GameState, dt: f32): void {
+    const move = fn(&mut self, state: &mut State, dt: f32): void {
         // x component
         self.center.x += self.velocity.x * dt;
         if (self.blocked(state)) {
@@ -151,7 +151,7 @@ pub const Qix = struct {
         return .{ self.center.add(o), self.center.sub(o) };
     };
 
-    const blocked = fn(&self, state: &mut GameState): bool {
+    const blocked = fn(&self, state: &mut State): bool {
         let .{ |a|, |b| } = self.endpoints();
         return state.line_any(a, b, Cell.is_solid_for_qix);
     };

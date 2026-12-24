@@ -43,7 +43,7 @@ pub const Mode = enum {
     game_over, /// Wait for enter to reset
 };
 
-pub const GameState = struct {
+pub const State = struct {
     pub allocator: std.mem.Allocator,
     pub random: std.random.Xorshift64,
 
@@ -70,8 +70,8 @@ pub const GameState = struct {
 
     pub input: Input, /// Sampled once per frame
 
-    pub const new = fn(allocator: std.mem.Allocator): std.Result(^mut GameState, std.mem.AllocError) {
-        let self = allocator.create(GameState)?;
+    pub const new = fn(allocator: std.mem.Allocator): std.Result(^mut State, std.mem.AllocError) {
+        let self = allocator.create(State)?;
 
         self.allocator = allocator;
         self.random = .new(0xDEADBEEF);

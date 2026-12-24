@@ -1,0 +1,10 @@
+import "../sim/events.gh" as events;
+
+const Event = events.Event;
+const EventHandler = events.EventHandler;
+
+pub const Audio = struct {};
+
+impl EventHandler for Audio {
+    pub const on_event = fn(&mut self, e: Event): void {};
+}

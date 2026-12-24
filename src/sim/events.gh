@@ -32,9 +32,13 @@ pub const Event = union(enum) {
     game_over: void,
 };
 
+pub const EventHandler = interface {
+    pub const on_event = fn(&mut self, e: Event): void;
+};
+
 pub const EventQueue = struct {
-    items: [MAX_EVENTS]Event,
-    len: usize,
+    items: [MAX_EVENTS]Event = undefined,
+    len: usize = 0,
 
     /// Pushes an event to the queue, dropping it if the queue is full
     pub const push = fn(&mut self, e: Event): void {

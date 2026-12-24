@@ -3,8 +3,8 @@ import std;
 import "raylib.gh" as rl;
 import "consts.gh" as consts;
 import "sim/state.gh" as sim_state;
-
-const GameState = sim_state.GameState;
+import "app.gh" as app_;
+import "persist.gh" as persist;
 
 const WINDOW_WIDTH = consts.WINDOW_WIDTH;
 const WINDOW_HEIGHT = consts.WINDOW_HEIGHT;
@@ -15,23 +15,24 @@ pub const main = fn(): std.Result(void, std.AnyError) {
     defer _ = gpa.deinit();
     let allocator = gpa.allocator();
 
+    let settings: persist.Settings = .load();
     rl.InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Sparx");
     defer rl.CloseWindow();
     rl.SetTargetFPS(60);
 
-    let state = GameState.new(allocator)?;
-    defer state.deinit();
-
+    let mut app: app_.App = .new(allocator, settings)?;
+    defer app.deinit();
+    
     let mut accum: f32 = 0.0;
-    while (!rl.WindowShouldClose()) {
-        state.input.sample();
+    while (!rl.WindowShouldClose() and !app.quit) {
+        app.state.input.sample();
 
         accum += @min(rl.GetFrameTime(), 0.25);
         while (accum >= DT) : (accum -= DT) {
-            state.update(DT);
-            state.input.clear_edge_inputs();
+            app.state.update(DT);
+            app.state.input.clear_edge_inputs();
         }
-        state.render()?;
+        app.state.render()?;
     }
     return .ok;
 };

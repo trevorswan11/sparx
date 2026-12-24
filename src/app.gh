@@ -1,0 +1,67 @@
+import std;
+import "sim/state.gh" as state_;
+import "present/renderer.gh" as renderer_;
+import "present/audio.gh" as audio_;
+import "present/fx.gh" as fx_;
+import "present/hud.gh" as hud_;
+import "present/screens.gh" as screens_;
+import "persist.gh" as persist;
+import "sim/events.gh" as events;
+
+const State = state_.State;
+const Renderer = renderer_.Renderer;
+const Audio = audio_.Audio;
+const Fx = fx_.Fx;
+const Hud = hud_.Hud;
+const Screens = screens_.Screens;
+const HighScores = persist.HighScores;
+const Settings = persist.Settings;
+const Event = events.Event;
+const EventHandler = events.EventHandler;
+
+pub const App = struct {
+    allocator: std.mem.Allocator,
+    pub state: ^mut State,
+    renderer: Renderer,
+    audio: Audio,
+    fx: Fx,
+    hud: Hud,
+    screens: Screens,
+    settings: Settings,
+    scores: HighScores,
+    pub quit: bool,
+
+    pub const new = fn(
+        allocator: std.mem.Allocator,
+        settings: Settings,
+    ): std.Result(App, std.mem.AllocError) {
+        let state = State.new(allocator)?;
+        errdefer state.deinit();
+
+        return App{
+            .allocator = allocator,
+            .state = state,
+            .renderer = undefined,
+            .audio = undefined,
+            .fx = undefined,
+            .hud = undefined,
+            .screens = undefined,
+            .settings = settings,
+            .scores = undefined,
+            .quit = undefined,
+        };
+    };
+
+    pub const deinit = fn(&mut self): void {
+        self.state.deinit();
+    };
+};
+
+impl EventHandler for App {
+    pub const on_event = fn(&mut self, e: Event): void {
+        self.renderer.on_event(e);
+        self.audio.on_event(e);
+        self.fx.on_event(e);
+        self.hud.on_event(e);
+    };
+}

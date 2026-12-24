@@ -2,7 +2,7 @@ import "../consts.gh" as consts;
 import "../geometry.gh" as geometry;
 import "state.gh" as sim_state;
 
-const GameState = sim_state.GameState;
+const State = sim_state.State;
 const Point = geometry.Point;
 const Direction = geometry.Direction;
 
@@ -30,7 +30,7 @@ pub const Sparx = struct {
         };
     };
 
-    pub const update = fn(&mut self, state: &mut GameState, dt: f32): void {
+    pub const update = fn(&mut self, state: &mut State, dt: f32): void {
         if (!self.active) {
             self.spawn_timer -= dt;
             if (self.spawn_timer <= 0) {
@@ -51,7 +51,7 @@ pub const Sparx = struct {
         }
     };
 
-    const step = fn(&mut self, state: &mut GameState): void {
+    const step = fn(&mut self, state: &mut State): void {
         let turn1 =
             if (self.prefer_left) self.direction.turn_left() else self.direction.turn_right();
         let turn2 =
