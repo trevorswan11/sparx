@@ -24,8 +24,8 @@ const FUSE_DELAY = 0.35; /// Time idle before fuse lights
 const FUSE_SPEED = 30.0; /// Cells / second
 
 const QIX_TRAIL_LEN = 8;
-const QIX_MIN_LEN = 6.0;
-const QIX_MAX_LEN = 22.0;
+const QIX_MIN_LEN = 10.0;
+const QIX_MAX_LEN = 25.0;
 const QIX_DASH_CHANCE = 0.25; /// chance each steer is a dash
 const QIX_DASH_MULT = 2.0;
 
@@ -555,7 +555,7 @@ const Qix = struct {
             let slot = (self.trail_head_idx + 1 + k) % QIX_TRAIL_LEN;
             let segment = self.trail[slot];
             let t: f32 = @floatFromInt(k + 1) / QIX_TRAIL_LEN;
-            let color = rl.fade(rl.hue_to_color(self.hue + @floatFromInt(k) * 0.04), t);
+            let color = rl.fade(rl.hue_to_color(self.hue + @floatFromInt(k) * 12.0), t);
             rl.DrawLineEx(grid_to_px(segment.a), grid_to_px(segment.b), 2.0, color);
         }
     };
@@ -635,9 +635,9 @@ const Sparx = struct {
         }
     };
 
-    /// Scales with level number only, bounded by player speed for now
+    /// Scales with level number only
     const speed = fn(level: u32): f32 {
-        return @min(18.0 + 2.5 * @floatFromInt(f32, level - 1), PLAYER_WALK_SPEED);
+        return @min(18.0 + 2.5 * @floatFromInt(f32, level - 1), PLAYER_WALK_SPEED - 3);
     };
 };
 
@@ -668,10 +668,11 @@ const Input = struct {
 
     /// Polls the keys and applies the state to the input itself
     const sample = fn(&mut self): void {
-        match (poll_keys(rl.IsKeyPressed)) {
-            .some(|d|) if rl.IsKeyDown(d.into_keyboard_key()) => self.dir = .some(d),
-            _ => self.dir = poll_keys(rl.IsKeyDown),
-        }
+        if (poll_keys(rl.IsKeyPressed)) |d| self.last_pressed = .some(d);
+        self.dir = match (self.last_pressed) {
+            .some(|d|) if rl.IsKeyDown(d.into_keyboard_key()) => .some(d),
+            _ => poll_keys(rl.IsKeyDown),
+        };
         self.last_pressed = self.dir;
 
         self.fast_held = rl.IsKeyDown(.KEY_Z);
@@ -681,7 +682,6 @@ const Input = struct {
 
     const clear_edge_inputs = fn(&mut self): void {
         self.confirm_pressed = false;
-        self.debug_pressed = @splat(false);
     };
 };
 
@@ -792,7 +792,9 @@ const GameState = struct {
         self.reset_board();
         self.player.reset_stix();
         self.player.position = .new(GRID_WIDTH / 2, GRID_HEIGHT - 1);
+        self.player.prev_position = self.player.position;
         self.player.facing = .left;
+        self.player.move_accum = 0;
         self.qix.spawn(self);
 
         // TODO: programatically do this
@@ -887,7 +889,7 @@ const GameState = struct {
         rl.DrawRectangle(
             0,
             0,
-            WINDOW_HEIGHT,
+            WINDOW_WIDTH,
             HUD_HEIGHT_PX,
             HUD_BACKGROUND_COLOR,
         );
