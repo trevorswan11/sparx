@@ -3,7 +3,9 @@ import "../sim/mod.gh" as sim;
 const Event = sim.events.Event;
 const EventHandler = sim.events.EventHandler;
 
-pub const Fx = struct {};
+pub const Fx = struct {
+    pub const update = fn(&mut self): void {};
+};
 
 impl EventHandler for Fx {
     pub const on_event = fn(&mut self, _: Event): void {};

@@ -1,0 +1,37 @@
+import std;
+import "../raylib.gh" as rl;
+import "../persist.gh" as persist;
+import "../consts.gh" as consts;
+
+const CANVAS_W = consts.WINDOW_WIDTH;
+const CANVAS_H = consts.WINDOW_HEIGHT;
+
+pub const Window = struct {
+    const config =
+        rl.FLAG_WINDOW_RESIZABLE.combine(rl.FLAG_VSYNC_HINT).combine(rl.FLAG_WINDOW_HIGHDPI);
+
+    pub const new = fn(settings: persist.Settings): Window {
+        rl.SetConfigFlags(config);
+        rl.InitWindow(CANVAS_W * 3 / 2, CANVAS_H * 3 / 2, "Sparx");
+        rl.SetWindowMinSize(CANVAS_W / 2, CANVAS_H / 2);
+        rl.SetExitKey(.KEY_NULL);
+        rl.SetTargetFPS(60);
+        // TODO: Set window icon
+        if (settings.fullscreen) rl.ToggleBorderlessWindowed();
+        return .{};
+    };
+
+    pub const canvas_width = fn(self): comptime_int {
+        return CANVAS_W;
+    };
+
+    pub const canvas_height = fn(self): comptime_int {
+        return CANVAS_H;
+    };
+};
+
+impl std.Drop for Window {
+    pub const drop = fn(&mut self): void {
+        rl.CloseWindow();
+    };
+}

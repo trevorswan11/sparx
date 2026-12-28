@@ -11,6 +11,8 @@ pub const Image = rl.Image;
 pub const Texture2D = rl.Texture2D;
 pub const KeyboardKey = rl.KeyboardKey;
 
+pub const ConfigFlags = rl.ConfigFlags;
+
 // window and timing
 pub const InitWindow = rl.InitWindow;
 pub const CloseWindow = rl.CloseWindow;
@@ -18,6 +20,30 @@ pub const SetTargetFPS = rl.SetTargetFPS;
 pub const WindowShouldClose = rl.WindowShouldClose;
 pub const GetFrameTime = rl.GetFrameTime;
 pub const GetTime = rl.GetTime; /// Get elapsed time in seconds since InitWindow()
+
+pub const SetConfigFlags = fn(config: ConfigFlags): void {
+    rl.SetConfigFlags(@backingInt(config));
+};
+
+pub const SetWindowMinSize = rl.SetWindowMinSize;
+pub const ToggleBorderlessWindowed = rl.ToggleBorderlessWindowed;
+
+pub const FLAG_WINDOW_RESIZABLE = rl.FLAG_WINDOW_RESIZABLE;
+pub const FLAG_VSYNC_HINT = rl.FLAG_VSYNC_HINT;
+pub const FLAG_WINDOW_HIGHDPI = rl.FLAG_WINDOW_HIGHDPI;
+
+pub const ConfigFlagsExt = interface {
+    /// Takes the bitwise OR of two flags to combine them
+    pub const combine = fn(self, other: ConfigFlags): ConfigFlags {
+        return @fromBackingInt(@backingInt(self) | @backingInt(other));
+    };
+};
+
+impl ConfigFlagsExt for ConfigFlags {}
+
+// aux
+pub const InitAudioDevice = rl.InitAudioDevice;
+pub const CloseAudioDevice = rl.CloseAudioDevice;
 
 // drawing
 pub const BeginDrawing = rl.BeginDrawing;
@@ -38,6 +64,10 @@ pub const IsKeyDown = fn(key: KeyboardKey): bool {
 
 pub const IsKeyPressed = fn(key: KeyboardKey): bool {
     return rl.IsKeyPressed(@intCast(@backingInt(key)));
+};
+
+pub const SetExitKey = fn(key: KeyboardKey): void {
+    rl.SetExitKey(@intCast(@backingInt(key)));
 };
 
 // textures
@@ -101,7 +131,9 @@ pub const blink = fn(time: f64, hz: f64): bool {
 pub const hue_to_color = fn(hue: f32): Color {
     let h = blk: {
         let mut h = hue % 360.0;
-        if (h < 0.0) { h += 360.0; }
+        if (h < 0.0) {
+            h += 360.0;
+        }
         break :blk h / 60.0;
     };
     let x = 1.0 - @abs((h % 2) - 1.0);

@@ -1,6 +1,10 @@
 pub const Settings = struct {
+    pub fullscreen: bool,
+
     pub const load = fn(): Settings {
-        return .{};
+        return .{
+            .fullscreen = false,
+        };
     };
 };
 

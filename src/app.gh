@@ -20,7 +20,6 @@ const Event = events.Event;
 const EventHandler = events.EventHandler;
 
 pub const App = struct {
-    allocator: std.mem.Allocator,
     pub state: State,
     renderer: Renderer,
     audio: Audio,
@@ -36,7 +35,6 @@ pub const App = struct {
         settings: Settings,
     ): std.Result(App, std.mem.AllocError) {
         return App{
-            .allocator = allocator,
             .state = .new(allocator)?,
             .renderer = undefined,
             .audio = undefined,
@@ -48,6 +46,13 @@ pub const App = struct {
             .quit = undefined,
         };
     };
+
+    /// Update the components that require per-frame updates
+    pub const update = fn(&mut self, frame_dt: f32): void {
+        _ = frame_dt;
+    };
+
+    pub const render = fn(&mut self): void {};
 };
 
 impl EventHandler for App {

@@ -7,6 +7,7 @@ import "player.gh" as player_mod;
 import "qix.gh" as qix_mod;
 import "sparx.gh" as sparx_mod;
 import "../present/texture.gh" as texture;
+import "events.gh" as events;
 
 const Point = geometry.Point;
 const Cell = geometry.Cell;
@@ -17,6 +18,7 @@ const Input = input.Input;
 const Player = player_mod.Player;
 const Qix = qix_mod.Qix;
 const Sparx = sparx_mod.Sparx;
+const EventQueue = events.EventQueue;
 
 const SCALE = consts.SCALE;
 const GRID_WIDTH = consts.GRID_WIDTH;
@@ -68,11 +70,12 @@ pub const State = struct {
     pub visited: std.Box([GRID_TOTAL_AREA]bool),
     pub queue: std.Box([GRID_TOTAL_AREA]u16),
 
+    pub events: EventQueue,
     pub input: Input, /// Sampled once per frame
 
     pub const new = fn(allocator: std.mem.Allocator): std.Result(State, std.mem.AllocError) {
         let mut self: State = undefined;
-        
+
         self.random = .new(0xDEADBEEF);
         self.board_tex = .new();
 
@@ -80,9 +83,10 @@ pub const State = struct {
         self.pixels = .new(allocator, undefined)?;
         self.visited = .new(allocator, undefined)?;
         self.queue = .new(allocator, undefined)?;
-        self.input = .{};
+        self.events = .{};
         self.player = .new(allocator)?;
-        
+        self.input = .{};
+
         self.start_new_game();
         return self;
     };

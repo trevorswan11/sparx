@@ -4,9 +4,8 @@ import "raylib.gh" as rl;
 import "consts.gh" as consts;
 import "app.gh" as app_;
 import "persist.gh" as persist;
+import "present/window.gh" as win;
 
-const WINDOW_WIDTH = consts.WINDOW_WIDTH;
-const WINDOW_HEIGHT = consts.WINDOW_HEIGHT;
 const DT = consts.DT;
 
 pub const main = fn(): std.Result(void, std.AnyError) {
@@ -14,9 +13,9 @@ pub const main = fn(): std.Result(void, std.AnyError) {
     let allocator = gpa.allocator();
 
     let settings: persist.Settings = .load();
-    rl.InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Sparx");
-    defer rl.CloseWindow();
-    rl.SetTargetFPS(60);
+    let window: win.Window = .new(settings); // NOLINT(unused): ghoti#1752 should remove this
+    rl.InitAudioDevice();
+    defer rl.CloseAudioDevice();
 
     let mut app: app_.App = .new(allocator, settings)?;
     let mut accum: f32 = 0.0;
@@ -28,7 +27,13 @@ pub const main = fn(): std.Result(void, std.AnyError) {
             app.state.update(DT);
             app.state.input.clear_edge_inputs();
         }
-        app.state.render()?;
+
+        for (app.state.events.drain()) |e| {
+            app.on_event(e);
+        }
+        app.update(rl.GetFrameTime());
+        app.render();
+        app.state.render()?; // TODO: remove
     }
     return .ok;
 };
