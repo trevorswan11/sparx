@@ -12,7 +12,6 @@ const DT = consts.DT;
 
 pub const main = fn(): std.Result(void, std.AnyError) {
     let mut gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
-    defer _ = gpa.deinit();
     let allocator = gpa.allocator();
 
     let settings: persist.Settings = .load();
