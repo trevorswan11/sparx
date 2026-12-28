@@ -19,8 +19,6 @@ pub const main = fn(): std.Result(void, std.AnyError) {
     rl.SetTargetFPS(60);
 
     let mut app: app_.App = .new(allocator, settings)?;
-    defer app.deinit();
-    
     let mut accum: f32 = 0.0;
     while (!rl.WindowShouldClose() and !app.quit) {
         app.state.input.sample();

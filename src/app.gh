@@ -21,7 +21,7 @@ const EventHandler = events.EventHandler;
 
 pub const App = struct {
     allocator: std.mem.Allocator,
-    pub state: ^mut State,
+    pub state: State,
     renderer: Renderer,
     audio: Audio,
     fx: Fx,
@@ -35,12 +35,9 @@ pub const App = struct {
         allocator: std.mem.Allocator,
         settings: Settings,
     ): std.Result(App, std.mem.AllocError) {
-        let state = State.new(allocator)?;
-        errdefer state.deinit();
-
         return App{
             .allocator = allocator,
-            .state = state,
+            .state = .new(allocator)?,
             .renderer = undefined,
             .audio = undefined,
             .fx = undefined,
@@ -50,10 +47,6 @@ pub const App = struct {
             .scores = undefined,
             .quit = undefined,
         };
-    };
-
-    pub const deinit = fn(&mut self): void {
-        self.state.deinit();
     };
 };
 

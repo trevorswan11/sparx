@@ -2,6 +2,7 @@ import "../consts.gh" as consts;
 import "../raylib.gh" as rl;
 import "../geometry.gh" as geometry;
 import "state.gh" as sim_state;
+import std;
 
 const State = sim_state.State;
 const Point = geometry.Point;
@@ -96,16 +97,22 @@ pub const Fuse = struct {
 };
 
 pub const Player = struct {
-    pub position: Point,
-    pub prev_position: Point,
-    pub facing: Direction, /// Last movement direction
-    pub is_drawing: bool,
-    pub draw_mode: DrawMode,
-    pub move_accum: f32,
-    pub stix_path: [GRID_TOTAL_AREA]Point, /// Idx = 0 is border anchor, rest is active cells
-    pub stix_len: usize,
-    pub idle_timer: f32, // Seconds stopped while drawing
-    pub fuse: Fuse,
+    pub position: Point = undefined,
+    pub prev_position: Point = undefined,
+    pub facing: Direction = undefined, /// Last movement direction
+    pub is_drawing: bool = undefined,
+    pub draw_mode: DrawMode = undefined,
+    pub move_accum: f32 = undefined,
+    pub stix_path: std.Box([GRID_TOTAL_AREA]Point), /// Idx = 0 is border anchor, rest is active cells
+    pub stix_len: usize = undefined,
+    pub idle_timer: f32 = undefined, // Seconds stopped while drawing
+    pub fuse: Fuse = undefined,
+
+    pub const new = fn(allocator: std.mem.Allocator): std.Result(Player, std.mem.AllocError) {
+        return Player{
+            .stix_path = .new(allocator, undefined)?,
+        };
+    };
 
     pub const update = fn(&mut self, state: &mut State, dt: f32): void {
         // Check if moving is possible rn
@@ -167,7 +174,7 @@ pub const Player = struct {
         match (c) {
             .border => {
                 // prevent 0 area claims
-                if (self.stix_len == 2 and next == self.stix_path[0]) return false;
+                if (self.stix_len == 2 and next == self.stix_path.get()[0]) return false;
                 self.move_to(next, dir);
                 state.claim();
                 return true;
@@ -199,14 +206,14 @@ pub const Player = struct {
 
         let next_idx = next.into_index();
         state.set_cell(next_idx, .active_stix);
-        if (self.draw_mode == .slow) state.pixels[next_idx] = STIX_COLOR_SLOW;
+        if (self.draw_mode == .slow) state.pixels.get()[next_idx] = STIX_COLOR_SLOW;
         self.push_stix(next);
         self.move_to(next, dir);
         return true;
     };
 
     pub const push_stix = fn(&mut self, point: Point): void {
-        self.stix_path[self.stix_len++] = point;
+        self.stix_path.get()[self.stix_len++] = point;
     };
 
     pub const hits_sparx = fn(&self, state: &State): bool {
