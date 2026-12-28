@@ -1,0 +1,27 @@
+pub import "audio.gh" as audio;
+pub import "entities.gh" as entities;
+pub import "fx.gh" as fx;
+pub import "hud.gh" as hud;
+pub import "mod.gh" as mod;
+pub import "renderer.gh" as renderer;
+pub import "screens.gh" as screens;
+pub import "crt.gh" as crt;
+pub import "palette.gh" as palette;
+pub import "reveal.gh" as reveal;
+pub import "window.gh" as window;
+pub import "synth.gh" as synth;
+
+test {
+    import "audio.gh";
+    import "entities.gh";
+    import "fx.gh";
+    import "hud.gh";
+    import "mod.gh";
+    import "renderer.gh";
+    import "screens.gh";
+    import "crt.gh";
+    import "palette.gh";
+    import "reveal.gh";
+    import "window.gh";
+    import "synth.gh";
+}

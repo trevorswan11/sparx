@@ -1,0 +1,21 @@
+pub import "events.gh" as events;
+pub import "player.gh" as player;
+pub import "qix.gh" as qix;
+pub import "replay.gh" as replay;
+pub import "sparx.gh" as sparx;
+pub import "state.gh" as state;
+pub import "tuning.gh" as tuning;
+pub import "claim.gh" as claim;
+pub import "invariants.gh" as invariants;
+
+test {
+    import "events.gh";
+    import "player.gh";
+    import "qix.gh";
+    import "replay.gh";
+    import "sparx.gh";
+    import "state.gh";
+    import "tuning.gh";
+    import "claim.gh";
+    import "invariants.gh";
+}

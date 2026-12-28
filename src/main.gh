@@ -2,7 +2,6 @@
 import std;
 import "raylib.gh" as rl;
 import "consts.gh" as consts;
-import "sim/state.gh" as sim_state;
 import "app.gh" as app_;
 import "persist.gh" as persist;
 
@@ -38,4 +37,6 @@ pub const main = fn(): std.Result(void, std.AnyError) {
 
 test {
     import "raylib.gh";
+    import present as _;
+    import sim as _;
 }

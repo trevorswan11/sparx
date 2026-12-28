@@ -1,10 +1,10 @@
-import "../sim/events.gh" as events;
+import "../sim/mod.gh" as sim;
 
-const Event = events.Event;
-const EventHandler = events.EventHandler;
+const Event = sim.events.Event;
+const EventHandler = sim.events.EventHandler;
 
 pub const Fx = struct {};
 
 impl EventHandler for Fx {
-    pub const on_event = fn(&mut self, e: Event): void {};
+    pub const on_event = fn(&mut self, _: Event): void {};
 }
