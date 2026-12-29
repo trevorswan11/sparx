@@ -80,12 +80,12 @@ pub const State = struct {
         self.random = .new(0xDEADBEEF);
         self.board_tex = .new();
 
+        self.player = .new(allocator)?;
         self.grid = .new(allocator, undefined)?;
         self.pixels = .new(allocator, undefined)?;
         self.visited = .new(allocator, undefined)?;
         self.queue = .new(allocator, undefined)?;
         self.events = .{};
-        self.player = .new(allocator)?;
         self.input = .{};
 
         self.start_new_game();
