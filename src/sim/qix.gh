@@ -93,7 +93,7 @@ pub const Qix = struct {
         // Collition
         if (state.player.is_drawing) {
             let .{ |a|, |b| } = self.endpoints();
-            if (state.line_any(a, b, Cell.is_active_stix)) state.kill_player();
+            if (state.line_any(a, b, Cell.is_active_stix)) state.kill_player(.qix);
         }
     };
 

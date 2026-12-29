@@ -45,7 +45,7 @@ pub const Sparx = struct {
         while (self.move_accum >= 1.0) : (self.move_accum -= 1.0) {
             self.step(state);
             if (self.position == state.player.position) {
-                state.kill_player();
+                state.kill_player(.sparx);
                 return;
             }
         }

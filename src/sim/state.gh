@@ -7,7 +7,7 @@ import "player.gh" as player_mod;
 import "qix.gh" as qix_mod;
 import "sparx.gh" as sparx_mod;
 import "../present/texture.gh" as texture;
-import "events.gh" as events;
+import "events.gh" as events_;
 
 const Point = geometry.Point;
 const Cell = geometry.Cell;
@@ -18,7 +18,8 @@ const Input = input.Input;
 const Player = player_mod.Player;
 const Qix = qix_mod.Qix;
 const Sparx = sparx_mod.Sparx;
-const EventQueue = events.EventQueue;
+const EventQueue = events_.EventQueue;
+const DeathCause = events_.DeathCause;
 
 const SCALE = consts.SCALE;
 const GRID_WIDTH = consts.GRID_WIDTH;
@@ -193,11 +194,15 @@ pub const State = struct {
     };
 
     /// This is idempotent :)
-    pub const kill_player = fn(&mut self): void {
+    pub const kill_player = fn(&mut self, cause: DeathCause): void {
         if (self.mode != .playing) return;
+        if (self.player.invuln_timer > 0 and (cause == .sparx or cause == .super_sparx)) return;
         self.mode = .dying;
-        self.mode_timer = DEATH_PAUSE_SECS;
+        self.begin_death();
+        self.events.push(.player_died(.{ .at = self.player.position, .cause = cause }));
     };
+
+    const begin_death = fn(&mut self): void {};
 
     const finish_death = fn(&mut self): void {
         let p = &mut self.player;

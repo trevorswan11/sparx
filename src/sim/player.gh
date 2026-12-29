@@ -67,7 +67,7 @@ pub const Fuse = struct {
             self.path_index += 1;
             if (self.path_index >= p.stix_len - 1) {
                 // the fuse reached the stinker
-                state.kill_player();
+                state.kill_player(.fuse);
                 return;
             }
         }
@@ -107,7 +107,8 @@ pub const Player = struct {
     pub stix_len: usize = undefined,
     pub idle_timer: f32 = undefined, // Seconds stopped while drawing
     pub fuse: Fuse = undefined,
-
+    pub invuln_timer: f32 = 0,
+    
     pub const new = fn(allocator: std.mem.Allocator): std.Result(Player, std.mem.AllocError) {
         return Player{
             .stix_path = .new(allocator, undefined)?,
@@ -137,7 +138,7 @@ pub const Player = struct {
             }
             if (state.mode != .playing) break;
             if (self.hits_sparx(state)) {
-                state.kill_player();
+                state.kill_player(.sparx);
                 break;
             }
         }
@@ -164,6 +165,7 @@ pub const Player = struct {
                     self.fuse.path_index = 0;
                     self.fuse.accum = 0;
                     self.idle_timer = 0;
+                    state.events.push(.stix_started(self.draw_mode));
                     return self.extend_stix(state, next, dir);
                 },
                 _ => return false,
@@ -208,6 +210,7 @@ pub const Player = struct {
         state.set_cell(next_idx, .active_stix);
         if (self.draw_mode == .slow) state.pixels.get()[next_idx] = STIX_COLOR_SLOW;
         self.push_stix(next);
+        state.events.push(.stix_step(.{ .at = next, .mode = self.draw_mode }));
         self.move_to(next, dir);
         return true;
     };

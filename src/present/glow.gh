@@ -1,0 +1,14 @@
+import std;
+import "texture.gh" as texture;
+import "../consts.gh" as consts;
+import "../raylib.gh" as rl;
+
+pub const GlowLayer = struct {
+    tex: texture.Texture,
+    pixels: std.Box([consts.GRID_TOTAL_AREA]rl.Color),
+    dirty: bool,
+
+    pub const new = fn(allocator: std.mem.Allocator): void {
+        
+    };
+};
